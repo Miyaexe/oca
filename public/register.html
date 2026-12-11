@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="ja" data-devonly-page>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>新規機材登録</title>
+<script src="/common.js"></script>
+<style>
+  /* 一覧ページと同じ配色・部品(黒い枠線のボタン、青い見出し線、白背景) */
+  :root { --ink:#222; --line:#bbb; --soft:#f3f3f3; --accent:#1f4e8c; --err:#b3261e; --ok:#1b7f3b; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:16px; font-family:"Hiragino Sans","Meiryo",sans-serif; font-size:14px; line-height:1.5; color:var(--ink); background:#fff; }
+  .wrap { max-width:760px; margin:0 auto; padding-bottom:80px; }
+
+  .head { display:flex; align-items:center; justify-content:space-between; gap:12px; padding-bottom:10px; margin-bottom:16px; border-bottom:2px solid var(--ink); }
+  h1 { font-size:22px; margin:0; }
+
+  /* 上: 写真プレビュー */
+  .preview { height:260px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; background:var(--soft); border:1px solid var(--line); color:#666; }
+  .preview.drag { outline:2px dashed var(--accent); outline-offset:-8px; }
+  .preview img { max-width:100%; max-height:100%; object-fit:contain; }
+  .preview svg { width:56px; height:56px; }
+
+  /* 下: 項目(ラベル左・入力右) */
+  .form { padding-top:16px; display:grid; gap:10px; }
+  .row { display:grid; grid-template-columns:130px 1fr; gap:12px; align-items:center; }
+  .row[hidden], #specs[hidden], #fixedSpecs[hidden] { display:none; }
+  .row > label { text-align:right; }
+  .row > label.req::after { content:" *"; color:var(--err); }
+  input[type=text], input[type=number], select { width:100%; padding:8px 10px; background:#fff; color:var(--ink); border:1px solid var(--line); border-radius:4px; font:inherit; }
+  input::placeholder { color:#888; }
+  input:focus, select:focus { outline:2px solid var(--accent); outline-offset:0; }
+  .check { display:flex; align-items:center; gap:8px; }
+  .check input { width:16px; height:16px; }
+  .divider { margin:10px 0 0; padding-left:10px; border-left:6px solid var(--accent); font-size:16px; font-weight:700; }
+  .divider[hidden] { display:none; }
+  #specs, #fixedSpecs { display:grid; gap:10px; }
+
+  /* 詳細の各行: 入力欄 + 並べ替え(↑↓) */
+  .fwrap { display:flex; align-items:center; gap:8px; min-width:0; }
+  .fwrap > :first-child { flex:1; min-width:0; }
+  .mv { display:flex; gap:4px; flex:none; }
+  .mv button, button.rm { padding:4px 9px; font-size:13px; line-height:1.2; }
+  .dim { display:flex; align-items:center; gap:8px; min-width:0; }
+  .dimg { display:flex; align-items:center; gap:4px; flex:1; min-width:0; }
+  .unitwrap { display:flex; align-items:center; gap:8px; }
+  .dimg input, .unitwrap input { flex:1; min-width:0; width:auto; }
+  .unit { color:#555; white-space:nowrap; }
+
+  /* ボタン: 一覧の絞り込みボタンと同じ(黒枠・ホバーで黒塗り) */
+  button, .btn { padding:6px 16px; background:#fff; color:var(--ink); border:1px solid var(--ink); border-radius:4px; font:inherit; cursor:pointer; text-decoration:none; display:inline-block; }
+  button:hover, .btn:hover, button:focus-visible, .btn:focus-visible { background:var(--ink); color:#fff; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  button.primary:hover, button.primary:focus-visible { background:#173d6e; border-color:#173d6e; }
+  button:disabled { opacity:.5; cursor:default; }
+  .btns { display:flex; gap:8px; flex-wrap:wrap; }
+
+  #status { min-height:20px; margin-top:12px; color:#555; }
+  #status.err { color:var(--err); }
+  #status.ok { color:var(--ok); }
+
+  /* 下部バー */
+  .bar { position:fixed; left:0; right:0; bottom:0; padding:10px 16px; background:#fff; border-top:2px solid var(--ink); }
+  .bar > div { max-width:760px; margin:0 auto; display:flex; justify-content:space-between; gap:8px; }
+
+  @media (max-width:520px) { .row { grid-template-columns:1fr; gap:4px; } .row > label { text-align:left; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head">
+    <h1 id="title">新規機材登録</h1>
+    <a class="btn" href="/">← 機材リストへ</a>
+  </div>
+
+  <div class="preview" id="preview">
+    <div id="empty" style="text-align:center">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.5"/><path d="M4 18l5-5 4 4 3-3 4 4"/></svg>
+      <div>写真が選択されていません</div>
+    </div>
+    <img id="previewImg" alt="選択した写真のプレビュー" hidden>
+  </div>
+
+  <div class="form">
+    <div class="row">
+      <span></span>
+      <div class="btns">
+        <button type="button" id="pick">写真を選択</button>
+        <button type="button" id="removePhoto">写真を削除</button>
+        <input type="file" id="file" accept="image/*" hidden>
+      </div>
+    </div>
+
+    <div class="row"><label class="req" for="category">カテゴリー</label>
+      <select id="category">
+        <option value="">選択してください</option>
+        <option>映像</option><option>音響</option><option>照明</option><option>バッテリー</option><option>ケーブル</option>
+      </select></div>
+    <div class="row"><label class="req" for="name">製品名</label><input type="text" id="name" autocomplete="off"></div>
+    <div class="row"><label for="maker">メーカー</label><input type="text" id="maker" autocomplete="off"></div>
+    <div class="row"><label for="tags">タグ</label><input type="text" id="tags" placeholder="カンマ区切り(例: モニタリングディスプレイ, SDカードレコーダー)" autocomplete="off"></div>
+    <div class="row"><label for="stock">在庫数</label><input type="number" id="stock" min="0" inputmode="numeric"></div>
+    <div class="row"><span></span><label class="check"><input type="checkbox" id="permanent">常設(チェックすると「常設」タグを表示)</label></div>
+
+    <div class="divider" id="specsTitle" hidden>製品詳細(↑↓で並べ替え。外形寸法・消費電力・重量は一番下に固定)</div>
+    <div id="specs" hidden></div>
+    <div class="row" id="addRow" hidden>
+      <span></span>
+      <div><button type="button" id="addSpec">＋ 項目を追加</button></div>
+    </div>
+    <div id="fixedSpecs" hidden></div>
+  </div>
+  <div id="status" role="status"></div>
+</div>
+
+<div class="bar"><div>
+  <button type="button" id="clear">クリア</button>
+  <div class="btns">
+    <button type="button" class="primary" id="submit">登録</button>
+    <a class="btn" href="/">キャンセル</a>
+  </div>
+</div></div>
+
+<script>
+
+  // カテゴリーごとの製品詳細の記入欄
+  const DIM = '外形寸法(W×H×D)';
+  const SPEC_FIELDS = {
+    '映像': ['映像入力', '映像出力', DIM, '消費電力', '重量'],
+    '音響': ['音声入力', '音声出力', 'オプション', DIM, '消費電力', '重量'],
+    '照明': ['入力', '出力', 'CH', DIM, '消費電力', '重量'],
+    'バッテリー': ['容量', '最大出力', DIM, '重量', 'タイプ'],
+    'ケーブル': ['長さ'],
+  };
+  // 数字だけ入力し、単位は自動で付ける(カードの表記は「148×90×36.5mm」「25W」「0.4kg」の形)
+  const UNITS = { '消費電力': 'W', '重量': 'kg', '長さ': 'm' };
+  const DIM_UNIT = 'mm';
+  const DIM_PARTS = [['w', 'W', '148'], ['h', 'H', '90'], ['d', 'D', '36.5']]; // [保存キー, 表示, 入力例]
+  const HINT = { '消費電力': '例: 25', '重量': '例: 0.4', '長さ': '例: 5' };
+  const FIXED = [DIM, '消費電力', '重量']; // 並べ替えできず、常に一番下にこの順で並ぶ項目
+
+  const $ = id => document.getElementById(id);
+  const saved = {};        // 入力済みの詳細(カテゴリーを切り替えても、同じ項目名なら残る)
+  let photo = null;        // 新しく選んだ写真(縮小済みJPEGのbase64)
+  let uid = 0;
+
+  function setStatus(msg, kind) { const s = $('status'); s.textContent = msg || ''; s.className = kind || ''; }
+
+  // ---------- 製品詳細の行 ----------
+  const skey = i => i.dataset.label + (i.dataset.part ? '|' + i.dataset.part : ''); // 外形寸法は W/H/D を別々に保存
+  function captureSpecs() { document.querySelectorAll('.preset input').forEach(i => { saved[skey(i)] = i.value; }); }
+
+  // 入力内容を「表示用の文字列」にする。単位はここで自動的に付ける(未入力なら空文字、入力不足なら null)
+  function specValue(label) {
+    if (label === DIM) {
+      const v = DIM_PARTS.map(([part]) => (saved[label + '|' + part] || '').trim());
+      if (v.every(x => !x)) return '';
+      const miss = v.findIndex(x => !x);
+      if (miss >= 0) {
+        setStatus('外形寸法は W・H・D をすべて入力してください', 'err');
+        const el = document.querySelector('input[data-label="' + label + '"][data-part="' + DIM_PARTS[miss][0] + '"]');
+        if (el) el.focus();
+        return null;
+      }
+      return v.join('×') + DIM_UNIT;
+    }
+    const v = (saved[label] || '').trim();
+    return v && UNITS[label] ? v + UNITS[label] : v;
+  }
+
+  // ↑↓で行を並べ替える
+  function moveButtons(row) {
+    const box = document.createElement('span'); box.className = 'mv';
+    const mk = (text, aria, dir) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.textContent = text; b.setAttribute('aria-label', aria);
+      b.addEventListener('click', () => {
+        if (dir < 0 && row.previousElementSibling) row.parentNode.insertBefore(row, row.previousElementSibling);
+        else if (dir > 0 && row.nextElementSibling) row.parentNode.insertBefore(row.nextElementSibling, row);
+        b.focus();
+      });
+      return b;
+    };
+    box.append(mk('↑', 'この項目を上へ', -1), mk('↓', 'この項目を下へ', 1));
+    return box;
+  }
+
+  const unitEl = t => { const u = document.createElement('span'); u.className = 'unit'; u.textContent = t; return u; };
+
+  // 既定の項目の行(入力欄は saved の値で埋める)。fixed = true の行は並べ替えボタンなし
+  function makePresetRow(label, fixed) {
+    const id = 'spec-' + (uid++);
+    const row = document.createElement('div'); row.className = 'row item preset'; row.dataset.label = label;
+    const l = document.createElement('label'); l.textContent = label; l.htmlFor = id;
+    const mk = (part, ph, inputId) => {
+      const inp = document.createElement('input');
+      inp.id = inputId; inp.dataset.label = label; inp.autocomplete = 'off';
+      if (part) inp.dataset.part = part;
+      if (label === DIM || UNITS[label]) { inp.type = 'number'; inp.min = '0'; inp.step = 'any'; inp.inputMode = 'decimal'; }
+      else inp.type = 'text';
+      inp.value = saved[skey(inp)] || ''; inp.placeholder = ph || '';
+      return inp;
+    };
+    let field;
+    if (label === DIM) { // W・H・D を別々の欄で入力
+      field = document.createElement('div'); field.className = 'dim';
+      DIM_PARTS.forEach(([part, letter, ph], j) => {
+        const g = document.createElement('label'); g.className = 'dimg';
+        const t = document.createElement('span'); t.textContent = letter;
+        g.append(t, mk(part, ph, j ? id + '-' + part : id));
+        field.append(g);
+      });
+      field.append(unitEl(DIM_UNIT));
+    } else if (UNITS[label]) { // 数字だけ入力。単位は自動
+      field = document.createElement('div'); field.className = 'unitwrap';
+      field.append(mk('', HINT[label], id), unitEl(UNITS[label]));
+    } else {
+      field = mk('', HINT[label], id);
+    }
+    const wrap = document.createElement('div'); wrap.className = 'fwrap';
+    wrap.append(field);
+    if (!fixed) wrap.append(moveButtons(row));
+    row.append(l, wrap);
+    return row;
+  }
+
+  // 自由に追加する行(項目名と内容を好きに入力)
+  function makeCustomRow(name, value) {
+    const row = document.createElement('div'); row.className = 'row item custom';
+    const nm = document.createElement('input');
+    nm.type = 'text'; nm.className = 'cl'; nm.placeholder = '項目名'; nm.autocomplete = 'off'; nm.value = name || '';
+    nm.setAttribute('aria-label', '追加する項目の名前');
+    const val = document.createElement('input');
+    val.type = 'text'; val.className = 'cv'; val.placeholder = '内容'; val.autocomplete = 'off'; val.value = value || '';
+    val.setAttribute('aria-label', '追加する項目の内容');
+    const rm = document.createElement('button');
+    rm.type = 'button'; rm.className = 'rm'; rm.textContent = '×'; rm.setAttribute('aria-label', 'この項目を取り消す');
+    rm.addEventListener('click', () => row.remove());
+    const wrap = document.createElement('div'); wrap.className = 'fwrap';
+    wrap.append(val, moveButtons(row), rm);
+    row.append(nm, wrap);
+    return row;
+  }
+
+  function showDetail(on) { $('specsTitle').hidden = $('specs').hidden = $('addRow').hidden = $('fixedSpecs').hidden = !on; }
+
+  // カテゴリーが変わったら既定の項目を作り直す
+  // 並べ替えできる項目は上のリスト(追加した行は残り、既定の項目の後ろに並ぶ)、外形寸法・消費電力・重量は一番下に固定
+  function renderSpecs() {
+    captureSpecs();
+    const labels = SPEC_FIELDS[$('category').value] || [];
+    const box = $('specs');
+    box.querySelectorAll('.preset').forEach(r => r.remove());
+    const frag = document.createDocumentFragment();
+    labels.filter(l => !FIXED.includes(l)).forEach(label => frag.append(makePresetRow(label, false)));
+    box.prepend(frag);
+    const fixedBox = $('fixedSpecs');
+    fixedBox.innerHTML = '';
+    FIXED.filter(l => labels.includes(l)).forEach(label => fixedBox.append(makePresetRow(label, true)));
+    showDetail(!!$('category').value);
+  }
+
+  // ---------- 写真 ----------
+  function showPreview(src) { $('previewImg').src = src; $('previewImg').hidden = false; $('empty').hidden = true; }
+  function hidePreview() { $('previewImg').hidden = true; $('previewImg').removeAttribute('src'); $('empty').hidden = false; }
+
+  // 長辺1200pxに縮小してJPEG化(アップロードと表示を軽くする)
+  async function setPhoto(file) {
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    try {
+      const img = await new Promise((ok, ng) => { const i = new Image(); i.onload = () => ok(i); i.onerror = ng; i.src = url; });
+      const scale = Math.min(1, 1200 / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.naturalWidth * scale); c.height = Math.round(img.naturalHeight * scale);
+      const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+      const dataUrl = c.toDataURL('image/jpeg', 0.85);
+      photo = dataUrl.split(',')[1];
+      showPreview(dataUrl); setStatus('');
+    } catch (e) {
+      setStatus('この写真は読み込めませんでした。JPEG・PNGなどを選んでください。', 'err');
+    } finally { URL.revokeObjectURL(url); }
+  }
+  function clearPhoto() { photo = null; $('file').value = ''; hidePreview(); }
+
+  // ---------- 送信 ----------
+  function resetForm() {
+    ['name', 'maker', 'tags', 'stock'].forEach(id => { $(id).value = ''; });
+    $('permanent').checked = false;
+    Object.keys(saved).forEach(k => delete saved[k]);
+    $('specs').innerHTML = ''; $('fixedSpecs').innerHTML = ''; renderSpecs(); // カテゴリーは続けて登録しやすいよう残す
+    clearPhoto();
+  }
+
+  function submit() {
+    const category = $('category').value, name = $('name').value.trim();
+    if (!category) return setStatus('カテゴリーを選択してください', 'err');
+    if (!name) return setStatus('製品名を入力してください', 'err');
+    captureSpecs();
+
+    const specs = []; // 画面に並んでいる順のまま保存する(固定の3項目は最後)
+    for (const row of [...$('specs').children, ...$('fixedSpecs').children]) {
+      if (row.classList.contains('preset')) {
+        const v = specValue(row.dataset.label);
+        if (v === null) return; // 入力不足(メッセージは表示済み)
+        if (v) specs.push({ label: row.dataset.label, value: v });
+      } else if (row.classList.contains('custom')) {
+        const label = row.querySelector('.cl').value.replace(/[:：]/g, '').trim(); // 「:」は項目名と内容の区切りなので除く
+        const value = row.querySelector('.cv').value.trim();
+        if (value && !label) { row.querySelector('.cl').focus(); return setStatus('追加した項目の名前を入力してください', 'err'); }
+        if (label && value) specs.push({ label, value });
+      }
+    }
+
+    const data = { category, name, maker: $('maker').value.trim(), tags: $('tags').value.trim(),
+                   stock: $('stock').value, permanent: $('permanent').checked, specs,
+                   photo };
+    $('submit').disabled = true;
+
+      setStatus('登録中…(写真の保存に少し時間がかかります)');
+      api('register', data)
+        .then(() => { $('submit').disabled = false; resetForm(); setStatus('「' + name + '」を開発用サイトに登録しました(公開するまで公開用サイトには出ません)。続けて登録できます。', 'ok'); })
+        .catch(e => { $('submit').disabled = false; setStatus('登録に失敗しました: ' + e.message, 'err'); });
+  }
+
+  $('category').addEventListener('change', renderSpecs);
+  $('addSpec').addEventListener('click', () => {
+    const row = makeCustomRow(); $('specs').append(row); row.querySelector('.cl').focus();
+  });
+  $('pick').addEventListener('click', () => $('file').click());
+  $('file').addEventListener('change', e => setPhoto(e.target.files[0]));
+  $('removePhoto').addEventListener('click', clearPhoto);
+  $('submit').addEventListener('click', submit);
+  $('clear').addEventListener('click', () => {
+    $('category').value = ''; resetForm(); setStatus('');
+  });
+
+  // ドラッグ&ドロップでも写真を選べる
+  const pv = $('preview');
+  pv.addEventListener('dragover', e => { e.preventDefault(); pv.classList.add('drag'); });
+  pv.addEventListener('dragleave', () => pv.classList.remove('drag'));
+  pv.addEventListener('drop', e => { e.preventDefault(); pv.classList.remove('drag'); setPhoto(e.dataTransfer.files[0]); });
+
+</script>
+</body>
+</html>

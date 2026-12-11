@@ -1,0 +1,15 @@
+{
+  "name": "equipment-list",
+  "version": "1.0.0",
+  "private": true,
+  "description": "機材リスト(Supabase + Vercel)。開発用サイトでプレビューし、「公開する」で公開用サイトに反映する",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "demo": "node scripts/local-demo.js",
+    "import-csv": "node scripts/import-csv.mjs"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.45.0"
+  }
+}

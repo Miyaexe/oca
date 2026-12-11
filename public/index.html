@@ -1,0 +1,547 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>機材リスト</title>
+<script src="/common.js"></script>
+<style>
+  :root { --ink:#222; --line:#bbb; --soft:#f3f3f3; --accent:#1f4e8c; }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin:0; padding:0 16px 16px; font-family:"Hiragino Sans","Meiryo",sans-serif; color:var(--ink); background:#fff; line-height:1.5; }
+  .head { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px 12px; margin-bottom:12px; }
+  h1 { font-size:22px; margin:0; }
+  .actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; }
+  .add { padding:6px 14px; border:1px solid var(--ink); border-radius:4px; background:#fff; color:var(--ink); text-decoration:none; font:inherit; font-size:14px; white-space:nowrap; cursor:pointer; }
+  .add:hover, .add:focus-visible { background:var(--ink); color:#fff; }
+  .add.danger[aria-pressed="true"] { background:#b3261e; border-color:#b3261e; color:#fff; }
+  .banner { margin:12px 0 0; padding:8px 12px; border-left:6px solid #b3261e; background:#fdecea; font-size:14px; }
+  .banner[hidden] { display:none; }
+  .banner.adjb { border-left-color:var(--accent); background:#e8eef7; }
+  .add.adjbtn[aria-pressed="true"] { background:var(--accent); border-color:var(--accent); color:#fff; }
+
+  /* 目次 */
+  /* 見出し・ボタン・カテゴリー(・モードの帯)をひとまとめにして、スクロールしても画面の上に固定する */
+  #top { position:sticky; top:0; z-index:10; background:#fff; padding:16px 0 10px; border-bottom:2px solid var(--ink); }
+  /* カテゴリーの行: 左にカテゴリー、真ん中に検索、右に件数 */
+  #bar { display:grid; grid-template-columns:minmax(0, 1fr) minmax(200px, 300px) minmax(0, 1fr); align-items:center; gap:8px 16px; }
+  #toc { display:flex; flex-wrap:wrap; gap:8px; }
+  #search input { width:100%; padding:6px 12px; border:1px solid var(--ink); border-radius:4px; background:#fff; color:var(--ink); font:inherit; font-size:14px; }
+  #search input:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+  #count { text-align:right; font-size:13px; color:#555; min-height:1em; }
+  #none { margin:24px 0; color:#555; }
+  #none[hidden], .card[hidden] { display:none; }
+  #toc button { padding:4px 12px; border:1px solid var(--ink); border-radius:4px; background:#fff; color:var(--ink); font:inherit; font-size:14px; cursor:pointer; }
+  #toc button:hover, #toc button:focus-visible, #toc button[aria-pressed="true"] { background:var(--ink); color:#fff; }
+
+  /* カテゴリー */
+  .category { margin-top:28px; scroll-margin-top:70px; }
+  .category h2 { font-size:18px; margin:0 0 12px; padding-left:10px; border-left:6px solid var(--accent); }
+
+  /* 製品カード */
+  .grid { display:grid; grid-template-columns:1fr; gap:14px; }
+  .card { display:grid; grid-template-columns:160px 1fr; gap:14px; align-items:start; padding:14px; border:1px solid var(--line); background:var(--soft); min-width:0; }
+  .photo { width:160px; height:120px; overflow:hidden; background:#fff; border:1px solid var(--line); display:flex; align-items:center; justify-content:center; }
+  .photo img[hidden] { display:none; }
+  .photo img { width:100%; height:100%; object-fit:contain; display:block; } /* 全体が枠に収まるよう縦横比を保って拡大縮小 */
+  .main { min-width:0; display:grid; grid-template-columns:minmax(0, 1fr) 220px; gap:8px 16px; align-items:start; }
+  .main.nospec { grid-template-columns:minmax(0, 1fr); }
+  .info { min-width:0; display:flex; flex-direction:column; gap:8px; }
+  .spec { grid-column:2; grid-row:1; } /* 常に右側。製品名と被るときだけ JS で製品名の高さ分だけ下げる */
+  .name { font-size:18px; font-weight:700; margin:0; white-space:nowrap; }
+  .maker { font-size:13px; color:#555; margin:0 0 8px; }
+  .tags { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px; }
+  .tags span { border:1px solid var(--accent); color:var(--accent); background:#fff; border-radius:4px; padding:2px 8px; font-size:13px; }
+  .specs { list-style:none; margin:0; padding:0; font-size:13px; }
+  .specs li { margin-bottom:2px; }
+  .specs b { display:inline-block; min-width:5.5em; font-weight:600; }
+  .tags span.perm { background:var(--accent); color:#fff; }
+  .stock { font-size:13px; margin-bottom:8px; }
+  .stock[hidden] { display:none; }
+
+  /* 在庫調整(調整モード中だけ表示) */
+  .adj { display:none; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:8px; }
+  body.adjmode .adj { display:flex; }
+  .adj button { padding:2px 10px; border:1px solid var(--ink); border-radius:4px; background:#fff; color:var(--ink); font:inherit; font-size:13px; cursor:pointer; }
+  .adj button:hover:not(:disabled), .adj button:focus-visible { background:var(--ink); color:#fff; }
+  .adj .apply { border-color:var(--accent); color:var(--accent); }
+  .adj .apply:hover:not(:disabled), .adj .apply:focus-visible { background:var(--accent); color:#fff; }
+  .adj button:disabled { opacity:.4; cursor:default; }
+  .adj input { width:5.5em; padding:3px 6px; border:1px solid var(--line); border-radius:4px; background:#fff; color:var(--ink); font:inherit; font-size:14px; text-align:center; }
+  .adj label.permchk { display:inline-flex; align-items:center; gap:4px; margin-left:6px; padding:2px 8px; border:1px solid var(--accent); border-radius:4px; background:#fff; color:var(--accent); font-size:13px; cursor:pointer; }
+  .adj label.permchk input { width:auto; margin:0; padding:0; }
+  .adj label.permchk.dirty { background:#e8eef7; }
+  .adj .mvgrp { display:inline-flex; align-items:center; gap:4px; margin-left:8px; font-size:12px; color:#555; }
+  .adj .mvgrp button { padding:2px 8px; }
+  .adj input.dirty { border-color:var(--accent); background:#e8eef7; }
+  .adj input.bad { border-color:#b3261e; }
+
+  #msg { padding:24px 0; color:#666; }
+
+  @media (min-width: 1300px) { .grid { grid-template-columns:repeat(2, 1fr); } }
+  @media (min-width: 1800px) { .grid { grid-template-columns:repeat(3, 1fr); } }
+  @media (max-width: 700px)  { .name { white-space:normal; } }
+  @media (max-width: 640px)  { .main { grid-template-columns:minmax(0, 1fr); } .spec { grid-column:1; grid-row:auto; margin-top:0 !important; } }
+  @media (max-width: 420px)  { .card { grid-template-columns:1fr; } .photo { width:100%; height:auto; aspect-ratio:4 / 3; } }
+  @media (max-width:1100px) { #bar { grid-template-columns:minmax(0, 1fr) auto; } #toc { grid-column:1 / -1; } } /* 幅が足りないときは、検索をカテゴリーの下の段に */
+  @media (max-height:500px) { #top { position:static; } } /* 横向きのスマホなど、高さが足りない画面では固定しない */
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior:auto; } }
+
+  /* 削除ボタン・確認ダイアログ・通知 */
+  .side { display:flex; flex-direction:column; gap:8px; align-items:flex-start; }
+  .del { display:none; padding:2px 10px; border:1px solid #d8a5a1; border-radius:4px; background:#fff; color:#b3261e; font:inherit; font-size:12px; cursor:pointer; }
+  body.delmode .del { display:inline-block; }
+  .del:hover, .del:focus-visible { background:#b3261e; border-color:#b3261e; color:#fff; }
+  dialog { width:min(420px, 90%); padding:20px; border:1px solid var(--ink); border-radius:6px; color:var(--ink); }
+  dialog::backdrop { background:rgba(0,0,0,.4); }
+  dialog h2 { margin:0 0 12px; font-size:18px; }
+  dialog p { margin:0 0 8px; }
+  dialog .note { font-size:13px; color:#555; }
+  dialog .err { color:#b3261e; font-size:13px; }
+  dialog .err[hidden] { display:none; }
+  .dlgbtns { display:flex; justify-content:flex-end; gap:8px; margin-top:16px; }
+  .dlgbtns button { padding:6px 16px; border:1px solid var(--ink); border-radius:4px; background:#fff; color:var(--ink); font:inherit; cursor:pointer; }
+  .dlgbtns button:disabled { opacity:.5; cursor:default; }
+  .dlgbtns .pubok { background:#1b7f3b; border-color:#1b7f3b; color:#fff; }
+  .dlgbtns .danger { background:#b3261e; border-color:#b3261e; color:#fff; }
+  #toast { position:fixed; left:50%; bottom:16px; transform:translateX(-50%); max-width:90%; padding:8px 16px; border-radius:4px; background:var(--ink); color:#fff; font-size:14px; z-index:20; }
+  #toast[hidden] { display:none; }
+  /* 開発用サイトだけに出る部品(公開用サイトでは非表示) */
+  html:not([data-mode="dev"]) .devonly { display:none !important; }
+  .devbar { display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; margin:-16px 0 10px; padding:6px 16px; background:#fff4d6; border-bottom:2px solid #e0a800; font-size:13px; }
+  .devbar .tag { padding:1px 8px; border-radius:3px; background:#e0a800; font-weight:bold; }
+  .devbar .state.dirty { color:#8a4b00; font-weight:bold; }
+  .devbar .sp { flex:1; }
+  .devbar a { color:var(--accent); }
+  .add.pub { background:#1b7f3b; border-color:#1b7f3b; color:#fff; }
+  .add.pub:hover, .add.pub:focus-visible { background:#14622d; border-color:#14622d; }
+  .add.pub:disabled { opacity:.45; cursor:default; }
+  #pubList { margin:8px 0 0; padding-left:20px; }
+</style>
+</head>
+<body>
+  <div id="top">
+  <div class="devbar devonly" id="devBar">
+    <span class="tag">開発用サイト(プレビュー)</span>
+    <span class="state" id="pubState">公開版との差分を確認中…</span>
+    <span class="sp"></span>
+    <a id="prodLink" target="_blank" rel="noopener" hidden>公開用サイトを開く ↗</a>
+    <button type="button" class="add pub" id="publishBtn" disabled>公開する</button>
+  </div>
+  <div class="head">
+    <h1>機材リスト</h1>
+    <div class="actions">
+      <button type="button" class="add adjbtn devonly" id="adjMode" aria-pressed="false">在庫を調整</button>
+      <button type="button" class="add danger devonly" id="delMode" aria-pressed="false">機材を削除</button>
+      <a class="add devonly" href="/register">＋ 新規機材を登録</a>
+    </div>
+  </div>
+  <div id="bar">
+    <nav id="toc" aria-label="カテゴリー"></nav>
+    <div id="search" role="search">
+      <input type="search" id="q" placeholder="機材名・タグで検索" aria-label="機材名・タグで検索" autocomplete="off">
+    </div>
+    <div id="count" aria-live="polite"></div>
+  </div>
+  <p class="banner" id="delBanner" hidden>削除モード: 削除したい機材のカードにある「削除」ボタンを押してください。</p>
+  </div>
+  <div id="msg">読み込み中…</div>
+  <p id="none" hidden></p>
+  <main id="list"></main>
+
+<dialog id="confirm" aria-labelledby="confirmTitle">
+  <h2 id="confirmTitle">この機材を削除しますか?</h2>
+  <p><b id="confirmName"></b></p>
+  <p class="note">開発用サイトの機材データと写真が削除されます。公開用サイトは、「公開する」を押すまで変わりません。</p>
+  <p class="err" id="delMsg" hidden></p>
+  <div class="dlgbtns">
+    <button type="button" id="cancelDel">キャンセル</button>
+    <button type="button" id="doDel" class="danger">削除する</button>
+  </div>
+</dialog>
+<dialog id="pubDlg" aria-labelledby="pubTitle">
+  <h2 id="pubTitle">公開用サイトに反映しますか?</h2>
+  <p class="note">開発用サイトの現在の内容で、公開用サイトを入れ替えます。</p>
+  <ul id="pubList"></ul>
+  <p class="err" id="pubMsg" hidden></p>
+  <div class="dlgbtns">
+    <button type="button" id="cancelPub">キャンセル</button>
+    <button type="button" id="doPub" class="pubok">公開する</button>
+  </div>
+</dialog>
+<div id="toast" role="status" hidden></div>
+
+<script>
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+
+  // 仕様列: 「項目:値」を改行区切りで書く
+  // 外形寸法・消費電力・重量は、シートの並びに関係なく一番下に「外形寸法 → 消費電力 → 重量」の順で固定する(他の項目は書かれた順のまま)
+  const fixedRank = label => {
+    const l = label.trim();
+    if (l.startsWith('外形寸法')) return 1;
+    if (l === '消費電力') return 2;
+    if (l === '重量' || l === '質量') return 3;
+    return 0;
+  };
+  const specHtml = txt => txt.split(/\r?\n/).filter(Boolean).map((line, n) => {
+    const i = line.search(/[:：]/);
+    return { line, i, n, rank: i < 0 ? 0 : fixedRank(line.slice(0, i)) };
+  }).sort((a, b) => a.rank - b.rank || a.n - b.n).map(({ line, i }) =>
+    i < 0 ? `<li>${esc(line)}</li>` : `<li><b>${esc(line.slice(0, i))}</b>${esc(line.slice(i + 1))}</li>`
+  ).join('');
+
+  const isPerm = p => String(p['常設']).toLowerCase() === 'true'; // チェックボックス(TRUE)なら常設
+  function cardHtml(p) {
+    const perm = isPerm(p) ? '<span class="perm">常設</span>' : ''; // チェックボックス(TRUE)のときだけ表示
+    const tags = (p['タグ'] || '').split(/[,、]/).map(t => t.trim()).filter(Boolean).map(t => `<span>${esc(t)}</span>`).join('');
+    // 画像: Supabase Storage の公開URL(ブラウザが必要になった分だけ読み込む)
+    const raw = p['画像'] || '';
+    const photo = raw ? `<img src="${esc(raw)}" alt="${esc(p['製品名'])}" loading="lazy" decoding="async">` : '';
+    return `
+    <article class="card" data-i="${p._i}">
+      <div class="side"><div class="photo">${photo}</div><button type="button" class="del" data-i="${p._i}">削除</button></div>
+      <div class="main${p['仕様'] ? '' : ' nospec'}">
+        <div class="info">
+          <div class="body">
+            <h3 class="name">${esc(p['製品名'])}</h3>
+            <p class="maker">${esc(p['メーカー'])}</p>
+            <div class="tags">${perm}${tags}</div>
+            <div class="stock"${p['在庫数'] ? '' : ' hidden'}>在庫: <span class="sn">${esc(p['在庫数'])}</span></div>
+            <div class="adj" data-i="${p._i}">
+              <button type="button" class="step" data-d="-1" aria-label="在庫を1減らす">−</button>
+              <input type="number" class="sv" min="0" step="1" inputmode="numeric" placeholder="0" value="${esc(p['在庫数'])}" aria-label="在庫数">
+              <button type="button" class="step" data-d="1" aria-label="在庫を1増やす">＋</button>
+              <label class="permchk"><input type="checkbox" class="pc"${isPerm(p) ? ' checked' : ''}>常設</label>
+              <button type="button" class="apply" disabled>反映</button>
+              <span class="mvgrp" role="group" aria-label="並べ替え">並べ替え
+                <button type="button" class="mvu" aria-label="この機材を1つ前へ">↑</button>
+                <button type="button" class="mvd" aria-label="この機材を1つ後ろへ">↓</button>
+              </span>
+            </div>
+          </div>
+        </div>
+        ${p['仕様'] ? `<ul class="specs spec">${specHtml(p['仕様'])}</ul>` : ''}
+      </div>
+    </article>`;
+  }
+
+  const CATEGORY_ORDER = ['映像', '音響', '照明', 'バッテリー', 'ケーブル']; // 目次(絞り込みボタン)とカードは必ずこの順
+  let PRODUCTS = [];
+  function render(products) {
+    PRODUCTS = products;
+    products.forEach((p, i) => { p._i = i; });
+    // カテゴリーごとにまとめる(シートに出てくる順)
+    const groups = new Map();
+    products.forEach(p => {
+      const c = p['カテゴリー'] || 'その他';
+      if (!groups.has(c)) groups.set(c, []);
+      groups.get(c).push(p);
+    });
+
+    let toc = '<button type="button" data-cat="all" aria-pressed="true">すべて</button>', body = '', n = 0;
+    // カテゴリーは決まった順に並べる(それ以外の分類は最後に、シートに出てくる順で)。カードもこの順に並ぶ
+    const rank = c => { const i = CATEGORY_ORDER.indexOf(c); return i < 0 ? CATEGORY_ORDER.length : i; };
+    [...groups.entries()].sort((a, b) => rank(a[0]) - rank(b[0])).forEach(([cat, items]) => {
+      const id = 'cat-' + (n++);
+      toc  += `<button type="button" data-cat="${id}" aria-pressed="false">${esc(cat)}</button>`;
+      body += `<section class="category" id="${id}"><h2>${esc(cat)}</h2><div class="grid">${items.map(cardHtml).join('')}</div></section>`;
+    });
+    document.getElementById('toc').innerHTML = toc;
+    document.getElementById('list').innerHTML = body;
+    document.getElementById('msg').remove();
+    layoutSpecs();
+    if (document.fonts) document.fonts.ready.then(layoutSpecs);
+  }
+
+  // 仕様は常に右側。製品名が仕様に被るカードだけ、メーカー名の横の高さまで下げる
+  function layoutSpecs() {
+    document.querySelectorAll('.card').forEach(card => {
+      const spec = card.querySelector('.spec');
+      const name = card.querySelector('.name');
+      if (!spec || !name || card.offsetParent === null) return; // 非表示のカードは判定しない
+      spec.style.marginTop = '0';
+      const nameRight = name.getBoundingClientRect().left + name.scrollWidth;
+      if (nameRight > spec.getBoundingClientRect().left - 8) {
+        spec.style.marginTop = name.offsetHeight + 'px';
+      }
+    });
+  }
+  window.addEventListener('resize', layoutSpecs);
+
+  // 絞り込み: 選択中のカテゴリー + 検索(機材名・タグ)。空白で区切ると、すべてを含むものだけに絞る
+  const norm = s => String(s ?? '').normalize('NFKC').toLowerCase().replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60)); // 全角/半角・大文字小文字・カタカナ/ひらがなの違いを無視
+  function applyFilters() {
+    const sel = document.querySelector('#toc button[aria-pressed="true"]');
+    const cat = sel ? sel.dataset.cat : 'all';
+    const q = document.getElementById('q').value;
+    const terms = norm(q).split(/\s+/).filter(Boolean);
+    let shown = 0;
+    document.querySelectorAll('.category').forEach(sec => {
+      const catOk = cat === 'all' || sec.id === cat;
+      let any = false;
+      sec.querySelectorAll('.card').forEach(card => {
+        const p = PRODUCTS[card.dataset.i];
+        const hay = norm(p['製品名'] + ' ' + p['タグ'] + (isPerm(p) ? ' 常設' : ''));
+        const ok = terms.every(t => hay.includes(t));
+        card.hidden = !ok;
+        if (ok) any = true;
+        if (ok && catOk) shown++;
+      });
+      sec.hidden = !catOk || !any;
+    });
+    document.getElementById('count').textContent = terms.length ? shown + ' 件' : '';
+    updateMoveButtons();
+    const none = document.getElementById('none');
+    none.hidden = !(terms.length && shown === 0);
+    none.textContent = '「' + q.trim() + '」に一致する機材はありません' + (cat !== 'all' ? '(選択中のカテゴリー内)' : '') + '。';
+    layoutSpecs();
+  }
+  document.getElementById('q').addEventListener('input', () => { applyFilters(); window.scrollTo({ top: 0 }); });
+  document.getElementById('q').addEventListener('keydown', e => { // Escで検索を消す
+    if (e.key === 'Escape' && e.target.value) { e.target.value = ''; applyFilters(); }
+  });
+
+  // カテゴリーで絞り込み(「すべて」で全表示に戻る)
+  document.getElementById('toc').addEventListener('click', e => {
+    const btn = e.target.closest('button');
+    if (!btn) return;
+    const target = btn.dataset.cat;
+    document.querySelectorAll('#toc button').forEach(b => b.setAttribute('aria-pressed', b === btn));
+    window.scrollTo({ top: 0 });
+    applyFilters();
+  });
+
+  function loadProducts() {
+    return api('products').then(res => render(res.products))
+      .catch(e => { const m = document.getElementById('msg'); if (m) m.textContent = '読み込みに失敗しました: ' + e.message; else toast('読み込みに失敗しました: ' + e.message); });
+  }
+  // ---- モード切り替え(在庫調整 / 削除。片方を入れるともう片方は切れる) ----
+  const MODES = {
+    adj: { btn: 'adjMode', label: '在庫を調整', on: '調整モードを終了', banner: '在庫調整モード: 在庫数・「常設」は「反映」で保存、↑↓で並べ替えができます。' },
+    del: { btn: 'delMode', label: '機材を削除', on: '削除モードを終了', banner: '削除モード: 削除したい機材のカードにある「削除」ボタンを押してください。' },
+  };
+  let mode = null;
+  function setMode(next) {
+    if (mode === 'adj' && next !== 'adj') discardStockEdits();
+    mode = next;
+    document.body.classList.toggle('adjmode', next === 'adj');
+    document.body.classList.toggle('delmode', next === 'del');
+    Object.keys(MODES).forEach(k => {
+      const b = document.getElementById(MODES[k].btn), on = next === k;
+      b.setAttribute('aria-pressed', on);
+      b.textContent = on ? MODES[k].on : MODES[k].label;
+    });
+    const bn = document.getElementById('delBanner');
+    bn.hidden = !next;
+    bn.className = 'banner' + (next === 'adj' ? ' adjb' : '');
+    if (next) bn.textContent = MODES[next].banner;
+  }
+  document.getElementById('adjMode').addEventListener('click', () => setMode(mode === 'adj' ? null : 'adj'));
+  document.getElementById('delMode').addEventListener('click', () => setMode(mode === 'del' ? null : 'del'));
+
+  // ---- 在庫調整 ----
+  const stockOf = p => String(p['在庫数'] ?? '').trim();
+  const isStock = v => /^\d+$/.test(v) && Number(v) <= 100000;
+
+  function refreshAdj(card) { // 在庫数か常設のどちらかが元と違うときだけ「反映」を押せる(在庫数を変えるなら正しい数字であること)
+    const p = PRODUCTS[card.querySelector('.adj').dataset.i];
+    const inp = card.querySelector('.sv'), pc = card.querySelector('.pc'), v = inp.value.trim();
+    const dirtyStock = v !== stockOf(p), dirtyPerm = pc.checked !== isPerm(p);
+    inp.classList.toggle('dirty', dirtyStock);
+    inp.classList.toggle('bad', dirtyStock && !isStock(v));
+    pc.closest('label').classList.toggle('dirty', dirtyPerm);
+    card.querySelector('.apply').disabled = !((dirtyStock || dirtyPerm) && (!dirtyStock || isStock(v))) || card.dataset.busy === '1';
+  }
+
+  function discardStockEdits() { // 調整モードを終えるとき、反映していない入力は元に戻す
+    let n = 0;
+    document.querySelectorAll('.card .sv').forEach(inp => {
+      const card = inp.closest('.card'), p = PRODUCTS[card.querySelector('.adj').dataset.i], pc = card.querySelector('.pc');
+      if (inp.value.trim() !== stockOf(p) || pc.checked !== isPerm(p)) { inp.value = stockOf(p); pc.checked = isPerm(p); n++; }
+      refreshAdj(card);
+    });
+    if (n) toast('反映していない変更 ' + n + ' 件は取り消しました');
+  }
+
+  function applyStock(card) {
+    const p = PRODUCTS[card.querySelector('.adj').dataset.i];
+    const inp = card.querySelector('.sv'), pc = card.querySelector('.pc'), apply = card.querySelector('.apply');
+    const before = stockOf(p), next = inp.value.trim(), permBefore = isPerm(p), permNext = pc.checked;
+    const stockChanged = next !== before, permChanged = permNext !== permBefore;
+    if (!stockChanged && !permChanged) return;
+    if (stockChanged && !isStock(next)) return;
+    card.dataset.busy = '1'; apply.disabled = true; apply.textContent = '保存中…';
+    const done = () => { card.dataset.busy = ''; apply.textContent = '反映'; };
+    api('adjust', { id: p._row, name: p['製品名'], oldStock: before, newStock: stockChanged ? next : null, oldPerm: permBefore, newPerm: permNext })
+      .then(res => {
+        done();
+        p['在庫数'] = String(res.stock); inp.value = p['在庫数'];
+        p['常設'] = res.perm ? 'TRUE' : 'FALSE'; pc.checked = res.perm;
+        const st = card.querySelector('.stock'); st.hidden = !p['在庫数']; st.querySelector('.sn').textContent = p['在庫数'];
+        const tags = card.querySelector('.tags'), chip = tags.querySelector('.perm'); // カード上の「常設」タグも付け外し
+        if (res.perm && !chip) { const c = document.createElement('span'); c.className = 'perm'; c.textContent = '常設'; tags.prepend(c); }
+        if (!res.perm && chip) chip.remove();
+        refreshAdj(card);
+        const parts = [];
+        if (stockChanged) parts.push('在庫を ' + (before || '未設定') + ' → ' + res.stock + ' に変更');
+        if (permChanged) parts.push('常設タグを' + (res.perm ? '付けました' : '外しました'));
+        toast('「' + p['製品名'] + '」: ' + parts.join('、'));
+        refreshStatus();
+      })
+      .catch(err => { done(); refreshAdj(card); toast('調整に失敗しました: ' + err.message); });
+  }
+
+  // ---- カードの並べ替え(同じカテゴリーの中で1つ前/後ろへ。スプレッドシートの行も入れ替えるので、次に開いても同じ順) ----
+  let moving = false;
+  function updateMoveButtons() {
+    const searching = document.getElementById('q').value.trim() !== ''; // 検索で隠れているカードがあると順番が分かりにくいので、検索中は止める
+    document.querySelectorAll('.grid').forEach(grid => {
+      const cards = [...grid.children];
+      cards.forEach((c, i) => {
+        const u = c.querySelector('.mvu'), d = c.querySelector('.mvd');
+        u.disabled = searching || moving || i === 0;
+        d.disabled = searching || moving || i === cards.length - 1;
+        u.title = d.title = searching ? '検索中は並べ替えできません' : '';
+      });
+    });
+  }
+  function moveCard(card, dir, btn) {
+    const other = dir < 0 ? card.previousElementSibling : card.nextElementSibling;
+    if (!other || moving) return;
+    const p = PRODUCTS[card.dataset.i], q = PRODUCTS[other.dataset.i];
+    moving = true; updateMoveButtons();
+    api('move', { idA: p._row, idB: q._row })
+      .then(() => {
+        moving = false;
+        if (dir < 0) other.before(card); else other.after(card);
+        updateMoveButtons(); layoutSpecs();
+        (btn.disabled ? card.querySelector(dir < 0 ? '.mvd' : '.mvu') : btn).focus();
+        refreshStatus();
+      })
+      .catch(err => { moving = false; updateMoveButtons(); toast('並べ替えに失敗しました: ' + err.message); });
+  }
+
+  const listEl = document.getElementById('list');
+  listEl.addEventListener('click', e => {
+    const st = e.target.closest('.step');
+    if (st) {
+      const card = st.closest('.card'), inp = card.querySelector('.sv'), v = inp.value.trim();
+      inp.value = Math.max(0, (isStock(v) ? Number(v) : 0) + Number(st.dataset.d));
+      refreshAdj(card);
+      return;
+    }
+    const mv = e.target.closest('.mvu, .mvd');
+    if (mv) { moveCard(mv.closest('.card'), mv.classList.contains('mvu') ? -1 : 1, mv); return; }
+    const ap = e.target.closest('.apply');
+    if (ap) applyStock(ap.closest('.card'));
+  });
+  listEl.addEventListener('input', e => { if (e.target.classList.contains('sv')) refreshAdj(e.target.closest('.card')); });
+  listEl.addEventListener('change', e => { if (e.target.classList.contains('pc')) refreshAdj(e.target.closest('.card')); });
+  listEl.addEventListener('keydown', e => {
+    if (e.key !== 'Enter' || !e.target.classList.contains('sv')) return;
+    e.preventDefault();
+    const card = e.target.closest('.card');
+    if (!card.querySelector('.apply').disabled) applyStock(card);
+  });
+
+  // ---- 削除 ----
+  const dlg = document.getElementById('confirm');
+  let target = null;
+
+  function toast(msg) {
+    const t = document.getElementById('toast');
+    t.textContent = msg; t.hidden = false;
+    clearTimeout(t._timer); t._timer = setTimeout(() => { t.hidden = true; }, 6000);
+  }
+  function dlgBusy(busy, errMsg) {
+    document.getElementById('doDel').disabled = busy;
+    document.getElementById('cancelDel').disabled = busy;
+    document.getElementById('doDel').textContent = busy ? '削除中…' : '削除する';
+    const m = document.getElementById('delMsg');
+    m.textContent = errMsg || ''; m.hidden = !errMsg;
+  }
+
+  document.getElementById('list').addEventListener('click', e => {
+    const b = e.target.closest('.del');
+    if (!b) return;
+    target = PRODUCTS[b.dataset.i];
+    document.getElementById('confirmName').textContent = target['製品名'];
+    dlgBusy(false);
+    dlg.showModal();
+  });
+  document.getElementById('cancelDel').addEventListener('click', () => dlg.close());
+  document.getElementById('doDel').addEventListener('click', () => {
+    if (!target) return;
+    const p = target;
+    dlgBusy(true);
+    api('delete', { id: p._row, name: p['製品名'] })
+      .then(res => { dlg.close(); afterDelete(p, res); refreshStatus(); })
+      .catch(err => dlgBusy(false, '削除に失敗しました: ' + err.message));
+  });
+
+  function afterDelete(p, res) {
+    const card = document.querySelector('.del[data-i="' + p._i + '"]').closest('.card');
+    const section = card.closest('.category');
+    card.remove();
+    if (!section.querySelector('.card')) { // カテゴリーが空になったら目次からも消す
+      const btn = document.querySelector('#toc button[data-cat="' + section.id + '"]');
+      const wasActive = btn.getAttribute('aria-pressed') === 'true';
+      section.remove(); btn.remove();
+      if (wasActive) document.querySelector('#toc button[data-cat="all"]').click();
+    }
+
+    const note = { deleted: '(写真も削除しました)',
+                   shared: '。公開用サイトで使われている写真のため、写真は残しています(公開後に整理されます)',
+                   failed: '。写真の削除に失敗しました(機材データは削除済み)' }[res.photo] || '';
+    applyFilters();
+    toast('「' + p['製品名'] + '」を削除しました' + note);
+  }
+
+  // ---- 開発用サイト: 公開版との差分表示と「公開する」 ----
+  let lastStatus = null, statusTimer = null;
+  const changeParts = c => [c.added && '追加 ' + c.added + ' 件', c.changed && '変更 ' + c.changed + ' 件', c.removed && '削除 ' + c.removed + ' 件', c.reordered && '並び順の変更'].filter(Boolean);
+  function refreshStatus() {
+    clearTimeout(statusTimer);
+    statusTimer = setTimeout(() => {
+      api('status').then(st => {
+        lastStatus = st;
+        const el = document.getElementById('pubState'), parts = changeParts(st.changes);
+        el.className = 'state' + (st.changes.any ? ' dirty' : '');
+        el.textContent = st.changes.any ? '未公開の変更: ' + parts.join(' / ')
+          : (st.publishedAt ? '公開用サイトと同じ内容です(最終公開 ' + new Date(st.publishedAt).toLocaleString('ja-JP') + ')' : '公開用サイトと同じ内容です');
+        document.getElementById('publishBtn').disabled = !st.changes.any;
+      }).catch(e => { document.getElementById('pubState').textContent = '公開状況を確認できません: ' + e.message; });
+    }, 250);
+  }
+  const pubDlg = document.getElementById('pubDlg');
+  document.getElementById('publishBtn').addEventListener('click', () => {
+    if (!lastStatus) return;
+    document.getElementById('pubList').innerHTML = changeParts(lastStatus.changes).map(t => '<li>' + esc(t) + '</li>').join('');
+    document.getElementById('pubMsg').hidden = true;
+    document.getElementById('doPub').disabled = false; document.getElementById('cancelPub').disabled = false;
+    document.getElementById('doPub').textContent = '公開する';
+    pubDlg.showModal();
+  });
+  document.getElementById('cancelPub').addEventListener('click', () => pubDlg.close());
+  document.getElementById('doPub').addEventListener('click', () => {
+    const ok = document.getElementById('doPub'), no = document.getElementById('cancelPub'), msg = document.getElementById('pubMsg');
+    ok.disabled = no.disabled = true; ok.textContent = '公開中…'; msg.hidden = true;
+    api('publish').then(res => {
+      pubDlg.close(); toast('公開しました(' + res.count + ' 件)。公開用サイトには数十秒以内に反映されます'); refreshStatus();
+    }).catch(e => { ok.disabled = no.disabled = false; ok.textContent = '公開する'; msg.textContent = e.message; msg.hidden = false; });
+  });
+
+  // ---- 起動: モード判定(・ログイン)のあとに一覧を読み込む ----
+  appReady.then(cfg => {
+    if (cfg.mode === 'dev') {
+      const link = document.getElementById('prodLink');
+      if (cfg.prodUrl) { link.href = cfg.prodUrl; link.hidden = false; }
+      refreshStatus();
+    }
+    return loadProducts();
+  }).catch(e => { document.getElementById('msg').textContent = '起動に失敗しました: ' + e.message; });
+</script>
+</body>
+</html>
