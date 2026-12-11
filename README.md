@@ -80,3 +80,9 @@ npm test       # API のテスト
 - 編集は1つの `ADMIN_PASSWORD` を共有します(ユーザーごとの権限管理はありません)。
 - 在庫調整は「画面を開いたときの値」と違っていたら止まります(他の人の変更を上書きしないため)。その場合は再読み込みしてください。
 - 機材の**編集**機能は、ご依頼により含めていません。
+
+## このリポジトリのデプロイ先
+- 開発用: Vercel プロジェクト `equipment-list-dev`(`APP_MODE=dev`)
+- 公開用: Vercel プロジェクト `equipment-list-prod`(`APP_MODE=prod`)
+- データベース・写真: Supabase プロジェクト `equipment-list`(ap-northeast-1)
+- `main` に push すると、両方が自動でデプロイされます。
