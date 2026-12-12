@@ -206,3 +206,25 @@ test('反映: Deploy Hook で画面・コードも公開用へ(失敗しても�
   assert.equal((await bad('publish', {})).body.code, 'failed');
   assert.equal((await bad('status')).body.codeChanged, true); // 失敗したので未反映のまま
 });
+
+test('編集: 登録済みの内容を更新できる(写真は新しく選んだ・削除したときだけ変わる)', async () => {
+  const db = createFake(), c = client(db, PROD);
+  const id = (await c('register', { category: '映像', name: '旧名', maker: 'A', stock: '1', photo: JPEG, specs: [{ label: '映像入力', value: 'HDMI×1' }] })).body.id;
+  const row = () => db._tables.equipment_prod.find(r => r.id === id);
+  const oldPath = row().image_path; assert.ok(oldPath);
+  // 写真は触らず内容だけ変更 → 写真はそのまま
+  let r = await c('update', { id, category: '音響', name: '新名', maker: 'B', stock: '5', tags: 'x', permanent: true, specs: [{ label: '音声入力', value: 'XLR×2' }] });
+  assert.equal(r.status, 200);
+  assert.deepEqual([row().category, row().name, row().maker, row().stock, row().permanent, row().spec, row().image_path], ['音響', '新名', 'B', '5', true, '音声入力:XLR×2', oldPath]);
+  // 新しい写真 → 差し替わり、古い写真は(誰も使っていなければ)削除
+  await c('update', { id, category: '音響', name: '新名', photo: JPEG });
+  assert.notEqual(row().image_path, oldPath);
+  // 写真の削除
+  await c('update', { id, category: '音響', name: '新名', removePhoto: true });
+  assert.equal(row().image_path, '');
+  // 入力の検証・存在しない機材
+  assert.equal((await c('update', { id, category: '音響', name: '' })).status, 400);
+  assert.equal((await c('update', { id: '00000000-0000-4000-8000-000000000000', category: '音響', name: 'z' })).status, 409);
+  // 開発用はパスワードが必要
+  assert.equal((await client(db, DEV)('update', { id, category: '音響', name: 'q' }, { pw: '' })).status, 401);
+});

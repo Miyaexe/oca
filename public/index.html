@@ -60,22 +60,13 @@
   .stock { font-size:13px; margin-bottom:8px; }
   .stock[hidden] { display:none; }
 
-  /* 在庫調整(調整モード中だけ表示) */
+  /* 並べ替え(調整モード中だけ表示) */
   .adj { display:none; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:8px; }
   body.adjmode .adj { display:flex; }
-  .adj button { padding:2px 10px; border:1px solid var(--ink); border-radius:4px; background:#fff; color:var(--ink); font:inherit; font-size:13px; cursor:pointer; }
-  .adj button:hover:not(:disabled), .adj button:focus-visible { background:var(--ink); color:#fff; }
-  .adj .apply { border-color:var(--accent); color:var(--accent); }
-  .adj .apply:hover:not(:disabled), .adj .apply:focus-visible { background:var(--accent); color:#fff; }
-  .adj button:disabled { opacity:.4; cursor:default; }
-  .adj input { width:5.5em; padding:3px 6px; border:1px solid var(--line); border-radius:4px; background:#fff; color:var(--ink); font:inherit; font-size:14px; text-align:center; }
-  .adj label.permchk { display:inline-flex; align-items:center; gap:4px; margin-left:6px; padding:2px 8px; border:1px solid var(--accent); border-radius:4px; background:#fff; color:var(--accent); font-size:13px; cursor:pointer; }
-  .adj label.permchk input { width:auto; margin:0; padding:0; }
-  .adj label.permchk.dirty { background:#e8eef7; }
   .adj .mvgrp { display:inline-flex; align-items:center; gap:4px; margin-left:8px; font-size:12px; color:#555; }
-  .adj .mvgrp button { padding:2px 8px; }
-  .adj input.dirty { border-color:var(--accent); background:#e8eef7; }
-  .adj input.bad { border-color:#b3261e; }
+  .adj .mvgrp button { padding:2px 8px; border:1px solid var(--ink); border-radius:4px; background:#fff; color:var(--ink); font:inherit; font-size:13px; cursor:pointer; }
+  .adj .mvgrp button:hover:not(:disabled), .adj .mvgrp button:focus-visible { background:var(--ink); color:#fff; }
+  .adj .mvgrp button:disabled { opacity:.4; cursor:default; }
 
   #msg { padding:24px 0; color:#666; }
 
@@ -91,7 +82,9 @@
   /* 削除ボタン・確認ダイアログ・通知 */
   .side { display:flex; flex-direction:column; gap:8px; align-items:flex-start; }
   .del { display:none; padding:2px 10px; border:1px solid #d8a5a1; border-radius:4px; background:#fff; color:#b3261e; font:inherit; font-size:12px; cursor:pointer; }
-  body.adjmode .del { display:inline-block; }
+  body.adjmode .del, body.adjmode .edit { display:inline-block; }
+  .edit { display:none; padding:2px 10px; border:1px solid var(--accent); border-radius:4px; background:#fff; color:var(--accent); font:inherit; font-size:12px; text-decoration:none; }
+  .edit:hover, .edit:focus-visible { background:var(--accent); color:#fff; }
   .del:hover, .del:focus-visible { background:#b3261e; border-color:#b3261e; color:#fff; }
   dialog { width:min(420px, 90%); padding:20px; border:1px solid var(--ink); border-radius:6px; color:var(--ink); }
   dialog::backdrop { background:rgba(0,0,0,.4); }
@@ -220,7 +213,7 @@
     const photo = raw ? `<img src="${esc(raw)}" alt="${esc(p['製品名'])}" loading="lazy" decoding="async">` : '';
     return `
     <article class="card" data-i="${p._i}">
-      <div class="side"><div class="photo">${photo}</div><button type="button" class="del" data-i="${p._i}">削除</button></div>
+      <div class="side"><div class="photo">${photo}</div><a class="edit" href="/register?id=${encodeURIComponent(p._row)}">編集</a><button type="button" class="del" data-i="${p._i}">削除</button></div>
       <div class="main${p['仕様'] ? '' : ' nospec'}">
         <div class="info">
           <div class="body">
@@ -229,11 +222,6 @@
             <div class="tags">${perm}${tags}</div>
             <div class="stock"${p['在庫数'] ? '' : ' hidden'}>在庫: <span class="sn">${esc(p['在庫数'])}</span></div>
             <div class="adj" data-i="${p._i}">
-              <button type="button" class="step" data-d="-1" aria-label="在庫を1減らす">−</button>
-              <input type="number" class="sv" min="0" step="1" inputmode="numeric" placeholder="0" value="${esc(p['在庫数'])}" aria-label="在庫数">
-              <button type="button" class="step" data-d="1" aria-label="在庫を1増やす">＋</button>
-              <label class="permchk"><input type="checkbox" class="pc"${isPerm(p) ? ' checked' : ''}>常設</label>
-              <button type="button" class="apply" disabled>反映</button>
               <span class="mvgrp" role="group" aria-label="並べ替え">並べ替え
                 <button type="button" class="mvu" aria-label="この機材を1つ前へ">↑</button>
                 <button type="button" class="mvd" aria-label="この機材を1つ後ろへ">↓</button>
@@ -336,11 +324,10 @@
     return api('products').then(res => render(res.products))
       .catch(e => { const m = document.getElementById('msg'); if (m) m.textContent = '読み込みに失敗しました: ' + e.message; else toast('読み込みに失敗しました: ' + e.message); });
   }
-  // ---- 調整モード(在庫調整・常設・並べ替え・削除をまとめたモード) ----
-  const ADJ = { label: '機材を調整', on: '調整モードを終了', banner: '調整モード: 在庫数・「常設」は「反映」で保存、↑↓で並べ替え、カード左の「削除」で機材を削除できます。' };
+  // ---- 調整モード(編集・並べ替え・削除をまとめたモード) ----
+  const ADJ = { label: '機材を調整', on: '調整モードを終了', banner: '調整モード: カード左の「編集」で内容を変更、「削除」で機材を削除、↑↓で並べ替えができます。' };
   let mode = null;
   function setMode(next) {
-    if (mode === 'adj' && next !== 'adj') discardStockEdits();
     mode = next;
     document.body.classList.toggle('adjmode', next === 'adj');
     const b = document.getElementById('adjMode'), on = next === 'adj';
@@ -352,58 +339,6 @@
     if (on) bn.textContent = ADJ.banner;
   }
   document.getElementById('adjMode').addEventListener('click', () => setMode(mode === 'adj' ? null : 'adj'));
-
-  // ---- 在庫調整 ----
-  const stockOf = p => String(p['在庫数'] ?? '').trim();
-  const isStock = v => /^\d+$/.test(v) && Number(v) <= 100000;
-
-  function refreshAdj(card) { // 在庫数か常設のどちらかが元と違うときだけ「反映」を押せる(在庫数を変えるなら正しい数字であること)
-    const p = PRODUCTS[card.querySelector('.adj').dataset.i];
-    const inp = card.querySelector('.sv'), pc = card.querySelector('.pc'), v = inp.value.trim();
-    const dirtyStock = v !== stockOf(p), dirtyPerm = pc.checked !== isPerm(p);
-    inp.classList.toggle('dirty', dirtyStock);
-    inp.classList.toggle('bad', dirtyStock && !isStock(v));
-    pc.closest('label').classList.toggle('dirty', dirtyPerm);
-    card.querySelector('.apply').disabled = !((dirtyStock || dirtyPerm) && (!dirtyStock || isStock(v))) || card.dataset.busy === '1';
-  }
-
-  function discardStockEdits() { // 調整モードを終えるとき、反映していない入力は元に戻す
-    let n = 0;
-    document.querySelectorAll('.card .sv').forEach(inp => {
-      const card = inp.closest('.card'), p = PRODUCTS[card.querySelector('.adj').dataset.i], pc = card.querySelector('.pc');
-      if (inp.value.trim() !== stockOf(p) || pc.checked !== isPerm(p)) { inp.value = stockOf(p); pc.checked = isPerm(p); n++; }
-      refreshAdj(card);
-    });
-    if (n) toast('反映していない変更 ' + n + ' 件は取り消しました');
-  }
-
-  function applyStock(card) {
-    const p = PRODUCTS[card.querySelector('.adj').dataset.i];
-    const inp = card.querySelector('.sv'), pc = card.querySelector('.pc'), apply = card.querySelector('.apply');
-    const before = stockOf(p), next = inp.value.trim(), permBefore = isPerm(p), permNext = pc.checked;
-    const stockChanged = next !== before, permChanged = permNext !== permBefore;
-    if (!stockChanged && !permChanged) return;
-    if (stockChanged && !isStock(next)) return;
-    card.dataset.busy = '1'; apply.disabled = true; apply.textContent = '保存中…';
-    const done = () => { card.dataset.busy = ''; apply.textContent = '反映'; };
-    api('adjust', { id: p._row, name: p['製品名'], oldStock: before, newStock: stockChanged ? next : null, oldPerm: permBefore, newPerm: permNext })
-      .then(res => {
-        done();
-        p['在庫数'] = String(res.stock); inp.value = p['在庫数'];
-        p['常設'] = res.perm ? 'TRUE' : 'FALSE'; pc.checked = res.perm;
-        const st = card.querySelector('.stock'); st.hidden = !p['在庫数']; st.querySelector('.sn').textContent = p['在庫数'];
-        const tags = card.querySelector('.tags'), chip = tags.querySelector('.perm'); // カード上の「常設」タグも付け外し
-        if (res.perm && !chip) { const c = document.createElement('span'); c.className = 'perm'; c.textContent = '常設'; tags.prepend(c); }
-        if (!res.perm && chip) chip.remove();
-        refreshAdj(card);
-        refreshStatus();
-        const parts = [];
-        if (stockChanged) parts.push('在庫を ' + (before || '未設定') + ' → ' + res.stock + ' に変更');
-        if (permChanged) parts.push('常設タグを' + (res.perm ? '付けました' : '外しました'));
-        toast('「' + p['製品名'] + '」: ' + parts.join('、'));
-      })
-      .catch(err => { done(); refreshAdj(card); toast('調整に失敗しました: ' + err.message); });
-  }
 
   // ---- カードの並べ替え(同じカテゴリーの中で1つ前/後ろへ。スプレッドシートの行も入れ替えるので、次に開いても同じ順) ----
   let moving = false;
@@ -436,25 +371,8 @@
 
   const listEl = document.getElementById('list');
   listEl.addEventListener('click', e => {
-    const st = e.target.closest('.step');
-    if (st) {
-      const card = st.closest('.card'), inp = card.querySelector('.sv'), v = inp.value.trim();
-      inp.value = Math.max(0, (isStock(v) ? Number(v) : 0) + Number(st.dataset.d));
-      refreshAdj(card);
-      return;
-    }
     const mv = e.target.closest('.mvu, .mvd');
-    if (mv) { moveCard(mv.closest('.card'), mv.classList.contains('mvu') ? -1 : 1, mv); return; }
-    const ap = e.target.closest('.apply');
-    if (ap) applyStock(ap.closest('.card'));
-  });
-  listEl.addEventListener('input', e => { if (e.target.classList.contains('sv')) refreshAdj(e.target.closest('.card')); });
-  listEl.addEventListener('change', e => { if (e.target.classList.contains('pc')) refreshAdj(e.target.closest('.card')); });
-  listEl.addEventListener('keydown', e => {
-    if (e.key !== 'Enter' || !e.target.classList.contains('sv')) return;
-    e.preventDefault();
-    const card = e.target.closest('.card');
-    if (!card.querySelector('.apply').disabled) applyStock(card);
+    if (mv) moveCard(mv.closest('.card'), mv.classList.contains('mvu') ? -1 : 1, mv);
   });
 
   // ---- 削除 ----

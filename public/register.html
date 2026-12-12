@@ -53,6 +53,7 @@
   button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
   button.primary:hover, button.primary:focus-visible { background:#173d6e; border-color:#173d6e; }
   button:disabled { opacity:.5; cursor:default; }
+  button[hidden] { display:none; }
   .btns { display:flex; gap:8px; flex-wrap:wrap; }
 
   #status { min-height:20px; margin-top:12px; color:#555; }
@@ -142,6 +143,8 @@
   const $ = id => document.getElementById(id);
   const saved = {};        // 入力済みの詳細(カテゴリーを切り替えても、同じ項目名なら残る)
   let photo = null;        // 新しく選んだ写真(縮小済みJPEGのbase64)
+  const EDIT_ID = new URLSearchParams(location.search).get('id'); // 付いていれば「編集」画面(登録済みの内容を読み込んで更新する)
+  let removePhoto = false;  // 編集時: 既存の写真を削除する
   let uid = 0;
 
   function setStatus(msg, kind) { const s = $('status'); s.textContent = msg || ''; s.className = kind || ''; }
@@ -276,12 +279,12 @@
       const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
       const dataUrl = c.toDataURL('image/jpeg', 0.85);
       photo = dataUrl.split(',')[1];
-      showPreview(dataUrl); setStatus('');
+      removePhoto = false; showPreview(dataUrl); setStatus('');
     } catch (e) {
       setStatus('この写真は読み込めませんでした。JPEG・PNGなどを選んでください。', 'err');
     } finally { URL.revokeObjectURL(url); }
   }
-  function clearPhoto() { photo = null; $('file').value = ''; hidePreview(); }
+  function clearPhoto() { photo = null; removePhoto = !!EDIT_ID; $('file').value = ''; hidePreview(); }
 
   // ---------- 送信 ----------
   function resetForm() {
@@ -316,6 +319,13 @@
                    stock: $('stock').value, permanent: $('permanent').checked, specs,
                    photo };
     $('submit').disabled = true;
+    if (EDIT_ID) {
+      setStatus('保存中…');
+      api('update', { ...data, id: EDIT_ID, removePhoto })
+        .then(() => { location.href = '/'; })
+        .catch(e => { $('submit').disabled = false; setStatus('更新に失敗しました: ' + e.message, 'err'); });
+      return;
+    }
 
       setStatus('登録中…(写真の保存に少し時間がかかります)');
       api('register', data)
@@ -340,6 +350,45 @@
   pv.addEventListener('dragover', e => { e.preventDefault(); pv.classList.add('drag'); });
   pv.addEventListener('dragleave', () => pv.classList.remove('drag'));
   pv.addEventListener('drop', e => { e.preventDefault(); pv.classList.remove('drag'); setPhoto(e.dataTransfer.files[0]); });
+
+  // ---------- 編集: 登録済みの内容を読み込んで、登録画面と同じフォームに入れる ----------
+  // 保存済みの詳細(「項目:値」)を、フォームの入力欄に戻す。単位(W・kg・m・mm)は取り除く
+  function loadSpecs(text, category) {
+    const preset = SPEC_FIELDS[category] || [];
+    const custom = [];
+    String(text || '').split(/\r?\n/).filter(Boolean).forEach(line => {
+      const i = line.search(/[:：]/);
+      const label = i < 0 ? '' : line.slice(0, i).trim(), value = i < 0 ? line : line.slice(i + 1).trim();
+      if (label === DIM || label.startsWith('外形寸法')) {
+        const m = value.replace(/mm$/i, '').split(/[×xX]/).map(x => x.trim());
+        if (preset.includes(DIM) && m.length === 3) { DIM_PARTS.forEach(([part], j) => { saved[DIM + '|' + part] = m[j]; }); return; }
+      }
+      if (preset.includes(label) && label !== DIM) {
+        const u = UNITS[label];
+        saved[label] = u && value.toLowerCase().endsWith(u.toLowerCase()) ? value.slice(0, -u.length).trim() : value;
+        return;
+      }
+      custom.push([label, value]);
+    });
+    renderSpecs();
+    custom.forEach(([l, v]) => $('specs').append(makeCustomRow(l, v)));
+  }
+  async function loadForEdit() {
+    $('title').textContent = '機材を編集'; document.title = '機材を編集';
+    $('submit').textContent = '更新'; $('clear').hidden = true; $('submit').disabled = true;
+    setStatus('読み込み中…');
+    try {
+      const list = (await api('products')).products;
+      const p = list.find(x => x._row === EDIT_ID);
+      if (!p) { setStatus('この機材は見つかりません(削除された可能性があります)。一覧に戻ってください。', 'err'); return; }
+      $('category').value = p['カテゴリー']; $('name').value = p['製品名']; $('maker').value = p['メーカー'];
+      $('tags').value = p['タグ']; $('stock').value = p['在庫数']; $('permanent').checked = String(p['常設']).toLowerCase() === 'true';
+      if (p['画像']) showPreview(p['画像']);
+      loadSpecs(p['仕様'], p['カテゴリー']);
+      setStatus(''); $('submit').disabled = false;
+    } catch (e) { setStatus('読み込みに失敗しました: ' + e.message, 'err'); }
+  }
+  if (EDIT_ID) loadForEdit();
 
 </script>
 </body>
