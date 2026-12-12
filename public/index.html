@@ -142,8 +142,6 @@
     <div class="actions">
       <button type="button" class="add adjbtn adminonly" id="adjMode" aria-pressed="false">機材を調整</button>
       <a class="add adminonly" href="/register">＋ 新規機材を登録</a>
-      <button type="button" class="add prodonly loginonly" id="loginBtn">管理者ログイン</button>
-      <button type="button" class="add prodonly adminonly" id="logoutBtn">ログアウト</button>
     </div>
   </div>
   <div id="bar">
@@ -174,6 +172,7 @@
   <p class="note">開発用サイトの現在の内容で、<b>公開用サイトを入れ替えます</b>。</p>
   <ul id="pubList"></ul>
   <p id="pubWarn" hidden></p>
+  <p class="note" id="pubCode" hidden>画面・コード(プログラム)の更新も、公開用サイトに反映されます(1〜2分かかります)。こちらは取り消しボタンでは戻せません。</p>
   <p class="note">反映前の公開用データは1世代だけ保存され、「直前の反映を取り消す」で戻せます。</p>
   <p class="err" id="pubMsg" hidden></p>
   <div class="dlgbtns">
@@ -524,7 +523,9 @@
         el.className = 'state' + (st.changes.any ? ' dirty' : '');
         el.textContent = st.changes.any ? '公開用との差分: ' + parts.join(' / ')
           : '公開用サイトと同じ内容です' + (st.publishedAt ? '(最終反映 ' + new Date(st.publishedAt).toLocaleString('ja-JP') + ')' : '');
-        document.getElementById('publishBtn').disabled = !st.changes.any;
+        if (st.codeChanged) el.textContent += (st.changes.any ? ' / ' : '') + '画面・コードの更新あり';
+        el.className = 'state' + (st.changes.any || st.codeChanged ? ' dirty' : '');
+        document.getElementById('publishBtn').disabled = !(st.changes.any || st.codeChanged);
         document.getElementById('restoreBtn').hidden = !st.hasBackup;
       }).catch(e => { document.getElementById('pubState').textContent = '公開状況を確認できません: ' + e.message; });
     }, 250);
@@ -536,6 +537,7 @@
     document.getElementById('pubList').innerHTML = changeParts(c).map(t => '<li>' + esc(t) + '</li>').join('');
     const warn = document.getElementById('pubWarn'); // 公開用側にだけある機材・変更は上書きされる
     const losses = [c.removed && '公開用サイトにだけある機材 ' + c.removed + ' 件は削除されます', c.changed && '公開用サイトで直接変更した内容も、開発用の内容で上書きされます'].filter(Boolean);
+    document.getElementById('pubCode').hidden = !lastStatus.codeDeploy;
     warn.hidden = !losses.length; warn.textContent = '注意: ' + losses.join('。') + '。';
     document.getElementById('pubMsg').hidden = true;
     document.getElementById('doPub').disabled = false; document.getElementById('cancelPub').disabled = false;
@@ -547,7 +549,8 @@
     const ok = document.getElementById('doPub'), no = document.getElementById('cancelPub'), msg = document.getElementById('pubMsg');
     ok.disabled = no.disabled = true; ok.textContent = '反映中…'; msg.hidden = true;
     api('publish').then(res => {
-      pubDlg.close(); toast('公開用サイトに反映しました(' + res.count + ' 件)。数十秒以内に表示されます'); refreshStatus();
+      pubDlg.close(); refreshStatus();
+      toast('公開用サイトに反映しました(' + res.count + ' 件)。' + (res.code === 'started' ? '画面・コードの更新は1〜2分で反映されます' : res.code === 'failed' ? 'ただし画面・コードの反映の開始に失敗しました。もう一度押してください' : '数十秒以内に表示されます'));
     }).catch(e => { ok.disabled = no.disabled = false; ok.textContent = '反映する'; msg.textContent = e.message; msg.hidden = false; });
   });
   document.getElementById('restoreBtn').addEventListener('click', () => { document.getElementById('restoreMsg').hidden = true; document.getElementById('doRestore').disabled = false; restoreDlg.showModal(); });
@@ -558,10 +561,6 @@
     api('restore').then(res => { restoreDlg.close(); toast('公開用サイトを反映前の内容に戻しました(' + res.count + ' 件)'); refreshStatus(); })
       .catch(e => { ok.disabled = false; msg.textContent = e.message; msg.hidden = false; });
   });
-
-  // ---- 管理者ログイン(公開用サイト)----
-  document.getElementById('loginBtn').addEventListener('click', () => { appLogin().then(ok => { if (ok) toast('ログインしました。編集ボタンが使えます'); }); });
-  document.getElementById('logoutBtn').addEventListener('click', () => { setMode(null); appLogout(); toast('ログアウトしました'); });
 
   // ---- 起動: モード判定(・ログイン)のあとに一覧を読み込む ----
   appReady.then(cfg => {

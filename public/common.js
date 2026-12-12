@@ -1,5 +1,5 @@
 // 画面共通: サーバー(/api)との通信、管理者ログイン、サイトの種類(dev / prod)の判定
-//   公開用(prod): 閲覧は誰でも可。編集ボタンは「管理者ログイン」後だけ表示
+//   公開用(prod): 閲覧も編集もログイン不要
 //   開発用(dev) : 開いたらすぐログイン(閲覧も編集もパスワードが必要)
 (function () {
   const KEY = 'equipment-admin-pw';
@@ -70,13 +70,8 @@
     config = await raw('config', 'GET');
     document.documentElement.dataset.mode = config.mode;
     if (config.mode === 'dev' && !document.title.startsWith('【開発】')) document.title = '【開発】' + document.title;
-    const ok = await checkStored();
-    if (!ok) {
-      if (config.mode === 'dev') await login();                       // 開発用: 必ずログイン
-      else if (document.documentElement.hasAttribute('data-adminonly-page')) { // 公開用の登録画面: ログインできなければ一覧へ
-        if (!(await login('機材を登録するには、管理者パスワードが必要です', true))) { location.replace('/'); await new Promise(() => {}); }
-      }
-    }
+    if (config.mode === 'prod') { setAdmin(true); return config; }    // 公開用: ログイン不要
+    if (!(await checkStored())) await login();                         // 開発用: 必ずログイン
     return config;
   })();
 
@@ -89,7 +84,8 @@
     catch (e) {
       if (e.status !== 401) throw e;
       store.clear(); setAdmin(false);
-      if (!(await login('ログインの有効期限が切れました', config.mode !== 'dev'))) throw e;
+      if (config.mode !== 'dev') throw e;
+      if (!(await login('ログインの有効期限が切れました', false))) throw e;
       return call();
     }
   };

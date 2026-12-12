@@ -14,19 +14,16 @@ function client(db, env) {
 }
 const names = res => res.body.products.map(p => p['製品名']);
 
-test('公開用: 閲覧は誰でも可・編集はパスワードが必要', async () => {
+test('公開用: ログイン不要で閲覧も編集もできる(反映・状況は開発用だけ)', async () => {
   const db = createFake(); const prod = client(db, PROD);
   assert.equal((await prod('config')).body.mode, 'prod');
   assert.equal((await prod('products', undefined, { pw: '' })).status, 200);
-  for (const a of ['register', 'adjust', 'move', 'delete']) {
-    assert.equal((await prod(a, {}, { pw: '' })).status, 401, a + ' パスワードなし');
-    assert.equal((await prod(a, {}, { pw: 'wrong' })).status, 401, a + ' 誤り');
-  }
-  assert.equal((await prod('login', {}, { pw: '' })).status, 401);
-  assert.equal((await prod('login', {})).status, 200);
-  // 閲覧のキャッシュ: 一般は短く共有キャッシュ、ログイン中は常に最新
-  assert.match((await prod('products', undefined, { pw: '' })).headers['Cache-Control'], /s-maxage/);
-  assert.equal((await prod('products')).headers['Cache-Control'], 'no-store');
+  const r = await prod('register', { category: '映像', name: '誰でも' }, { pw: '' });
+  assert.equal(r.status, 200);
+  assert.equal((await prod('login', {}, { pw: '' })).status, 200);
+  assert.equal((await prod('products', undefined, { pw: '' })).headers['Cache-Control'], 'no-store');
+  for (const a of ['publish', 'restore']) assert.equal((await prod(a, {}, { pw: '' })).status, 403);
+  assert.equal((await prod('status', undefined, { pw: '' })).status, 403);
 });
 
 test('APP_MODE が未設定・不正なら公開用(本番データ)として動く', async () => {
@@ -49,7 +46,8 @@ test('開発用: 閲覧にもパスワード必須・ADMIN_PASSWORD 未設定な
   assert.equal((await noPw('products', undefined, { pw: 'anything' })).status, 500);
   const noPwProd = client(createFake(), { APP_MODE: 'prod', NODE_ENV: 'test' });
   assert.equal((await noPwProd('products', undefined, { pw: '' })).status, 200); // 閲覧は可
-  assert.equal((await noPwProd('register', { category: '映像', name: 'x' }, { pw: 'anything' })).status, 500); // 編集は不可
+  assert.equal((await noPwProd('register', { category: '映像', name: 'x' }, { pw: '' })).status, 200); // 公開用は編集も可
+  assert.equal((await client(createFake(), { APP_MODE: 'dev', NODE_ENV: 'test' })('register', { category: '映像', name: 'x' }, { pw: '' })).status, 500);
 });
 
 test('開発用と公開用のデータは別々(開発用の操作は公開用に影響しない)', async () => {
@@ -191,4 +189,20 @@ test('バックアップが使っている写真は、削除しても消さな�
   db._tables.equipment_prod_backup.push({ ...db._tables.equipment_dev[0] });
   assert.deepEqual((await dev('delete', { id, name: 'P' })).body, { photo: 'shared' });
   assert.equal(db._files.size, 1);
+});
+
+test('反映: Deploy Hook で画面・コードも公開用へ(失敗しても結果に出る)', async () => {
+  const db = createFake(); const calls = [];
+  const env = { ...DEV, DEPLOY_HOOK_URL: 'https://hook.example/x', VERCEL_GIT_COMMIT_SHA: 'abc123' };
+  const mk = f => (action, body, o = {}) => route({ action, method: body === undefined ? 'GET' : 'POST', headers: { 'x-admin-password': 'pw-test' }, body }, () => db, env, { fetch: f });
+  const ok = mk(async (u, o) => { calls.push([u, o.method]); return { ok: true }; });
+  let st = (await ok('status')).body;
+  assert.equal(st.codeDeploy, true); assert.equal(st.codeChanged, true);
+  const r = (await ok('publish', {})).body;
+  assert.equal(r.code, 'started'); assert.deepEqual(calls, [['https://hook.example/x', 'POST']]);
+  st = (await ok('status')).body; assert.equal(st.codeChanged, false);
+  const bad = mk(async () => { throw new Error('net'); });
+  env.VERCEL_GIT_COMMIT_SHA = 'def456';
+  assert.equal((await bad('publish', {})).body.code, 'failed');
+  assert.equal((await bad('status')).body.codeChanged, true); // 失敗したので未反映のまま
 });
