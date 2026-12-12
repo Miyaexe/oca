@@ -91,7 +91,7 @@
   /* 削除ボタン・確認ダイアログ・通知 */
   .side { display:flex; flex-direction:column; gap:8px; align-items:flex-start; }
   .del { display:none; padding:2px 10px; border:1px solid #d8a5a1; border-radius:4px; background:#fff; color:#b3261e; font:inherit; font-size:12px; cursor:pointer; }
-  body.delmode .del { display:inline-block; }
+  body.adjmode .del { display:inline-block; }
   .del:hover, .del:focus-visible { background:#b3261e; border-color:#b3261e; color:#fff; }
   dialog { width:min(420px, 90%); padding:20px; border:1px solid var(--ink); border-radius:6px; color:var(--ink); }
   dialog::backdrop { background:rgba(0,0,0,.4); }
@@ -140,8 +140,7 @@
   <div class="head">
     <h1>機材リスト</h1>
     <div class="actions">
-      <button type="button" class="add adjbtn adminonly" id="adjMode" aria-pressed="false">在庫を調整</button>
-      <button type="button" class="add danger adminonly" id="delMode" aria-pressed="false">機材を削除</button>
+      <button type="button" class="add adjbtn adminonly" id="adjMode" aria-pressed="false">機材を調整</button>
       <a class="add adminonly" href="/register">＋ 新規機材を登録</a>
       <button type="button" class="add prodonly loginonly" id="loginBtn">管理者ログイン</button>
       <button type="button" class="add prodonly adminonly" id="logoutBtn">ログアウト</button>
@@ -338,29 +337,22 @@
     return api('products').then(res => render(res.products))
       .catch(e => { const m = document.getElementById('msg'); if (m) m.textContent = '読み込みに失敗しました: ' + e.message; else toast('読み込みに失敗しました: ' + e.message); });
   }
-  // ---- モード切り替え(在庫調整 / 削除。片方を入れるともう片方は切れる) ----
-  const MODES = {
-    adj: { btn: 'adjMode', label: '在庫を調整', on: '調整モードを終了', banner: '在庫調整モード: 在庫数・「常設」は「反映」で保存、↑↓で並べ替えができます。' },
-    del: { btn: 'delMode', label: '機材を削除', on: '削除モードを終了', banner: '削除モード: 削除したい機材のカードにある「削除」ボタンを押してください。' },
-  };
+  // ---- 調整モード(在庫調整・常設・並べ替え・削除をまとめたモード) ----
+  const ADJ = { label: '機材を調整', on: '調整モードを終了', banner: '調整モード: 在庫数・「常設」は「反映」で保存、↑↓で並べ替え、カード左の「削除」で機材を削除できます。' };
   let mode = null;
   function setMode(next) {
     if (mode === 'adj' && next !== 'adj') discardStockEdits();
     mode = next;
     document.body.classList.toggle('adjmode', next === 'adj');
-    document.body.classList.toggle('delmode', next === 'del');
-    Object.keys(MODES).forEach(k => {
-      const b = document.getElementById(MODES[k].btn), on = next === k;
-      b.setAttribute('aria-pressed', on);
-      b.textContent = on ? MODES[k].on : MODES[k].label;
-    });
+    const b = document.getElementById('adjMode'), on = next === 'adj';
+    b.setAttribute('aria-pressed', on);
+    b.textContent = on ? ADJ.on : ADJ.label;
     const bn = document.getElementById('delBanner');
-    bn.hidden = !next;
-    bn.className = 'banner' + (next === 'adj' ? ' adjb' : '');
-    if (next) bn.textContent = MODES[next].banner;
+    bn.hidden = !on;
+    bn.className = 'banner' + (on ? ' adjb' : '');
+    if (on) bn.textContent = ADJ.banner;
   }
   document.getElementById('adjMode').addEventListener('click', () => setMode(mode === 'adj' ? null : 'adj'));
-  document.getElementById('delMode').addEventListener('click', () => setMode(mode === 'del' ? null : 'del'));
 
   // ---- 在庫調整 ----
   const stockOf = p => String(p['在庫数'] ?? '').trim();
