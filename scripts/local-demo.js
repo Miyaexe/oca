@@ -1,5 +1,5 @@
-// Supabase なしで画面を試すデモ用サーバー(データはメモリ上だけ。止めると消える)
-//   node scripts/local-demo.js        → 開発用 http://localhost:3000 / 公開用 http://localhost:3001 (同じデータを共有)
+// Supabase なしで画面を試すデモ用サーバー(データはメモリ上だけ。止めると消える)。開発用と公開用でデータは別々
+//   node scripts/local-demo.js        → 開発用 http://localhost:3000 / 公開用 http://localhost:3001
 const http = require('http'), fs = require('fs'), path = require('path');
 const { route } = require('../lib/router');
 const { createFake } = require('../test/fake-supabase');
@@ -25,5 +25,5 @@ function serve(port, env) {
 }
 const DEV_PORT = Number(process.env.DEV_PORT || 3000), PROD_PORT = Number(process.env.PROD_PORT || 3001);
 serve(DEV_PORT, { APP_MODE: 'dev', ADMIN_PASSWORD: 'demo', NODE_ENV: 'test', PROD_URL: 'http://localhost:' + PROD_PORT });
-serve(PROD_PORT, { APP_MODE: 'prod', NODE_ENV: 'test' });
-console.log('開発用のパスワード: demo');
+serve(PROD_PORT, { APP_MODE: 'prod', ADMIN_PASSWORD: 'demo', NODE_ENV: 'test' });
+console.log('管理者パスワード(両方): demo');

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ja" data-devonly-page>
+<html lang="ja" data-adminonly-page>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -319,7 +319,7 @@
 
       setStatus('登録中…(写真の保存に少し時間がかかります)');
       api('register', data)
-        .then(() => { $('submit').disabled = false; resetForm(); setStatus('「' + name + '」を開発用サイトに登録しました(公開するまで公開用サイトには出ません)。続けて登録できます。', 'ok'); })
+        .then(() => { $('submit').disabled = false; resetForm(); setStatus('「' + name + '」を登録しました。続けて登録できます。', 'ok'); })
         .catch(e => { $('submit').disabled = false; setStatus('登録に失敗しました: ' + e.message, 'err'); });
   }
 

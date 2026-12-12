@@ -25,7 +25,7 @@ function createFake() {
       let out;
       if (op === 'insert') {
         const r = { id: uuid(), created_at: new Date().toISOString(), ...payload };
-        if (table === 'equipment_dev') r.position = ++pos;
+        if (r.position === undefined) r.position = ++pos;
         rows.push(r); out = [r];
         if (!wantRows && !single) return { data: null, error: null };
       } else if (op === 'update') {
@@ -51,13 +51,10 @@ function createFake() {
     _tables: tables, _files: files,
     from: t => builder(t),
     rpc: async (name, args) => {
-      if (name === 'publish_equipment') {
-        tables.equipment_prod = tables.equipment_dev.map(r => ({ ...r }));
-        tables.publish_meta[0].published_at = new Date().toISOString();
-        return { data: tables.equipment_prod.length, error: null };
-      }
-      if (name === 'swap_equipment_positions') {
-        const a = tables.equipment_dev.find(r => r.id === args.a), b = tables.equipment_dev.find(r => r.id === args.b);
+      if (name === 'swap_positions') {
+        const rows = tables[args.tbl];
+        if (!rows) return { data: null, error: { message: 'bad_table' } };
+        const a = rows.find(r => r.id === args.a), b = rows.find(r => r.id === args.b);
         if (!a || !b) return { data: null, error: { message: 'not_found' } };
         [a.position, b.position] = [b.position, a.position];
         return { data: null, error: null };
