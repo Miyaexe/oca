@@ -113,17 +113,29 @@
   html:not([data-mode="prod"]) .prodonly, html[data-admin="1"] .loginonly { display:none !important; }
   .devbar { display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; margin:-16px 0 10px; padding:6px 16px; background:#fff4d6; border-bottom:2px solid #e0a800; font-size:13px; }
   .devbar .tag { padding:1px 8px; border-radius:3px; background:#e0a800; font-weight:bold; }
+  .devbar .state.dirty { color:#8a4b00; font-weight:bold; }
   .devbar .sp { flex:1; }
   .devbar a { color:var(--accent); }
+  .add.pub { background:#1b7f3b; border-color:#1b7f3b; color:#fff; padding:4px 14px; }
+  .add.pub:hover:not(:disabled), .add.pub:focus-visible { background:#14622d; border-color:#14622d; }
+  .add.pub:disabled { opacity:.45; cursor:default; }
+  .add.sub { padding:4px 12px; font-size:13px; }
+  .add.sub[hidden] { display:none; }
+  #pubList { margin:8px 0 0; padding-left:20px; }
+  #pubWarn { margin:10px 0 0; padding:8px 10px; border-left:4px solid #b3261e; background:#fdecea; font-size:13px; }
+  #pubWarn[hidden] { display:none; }
+  .dlgbtns .pubok { background:#1b7f3b; border-color:#1b7f3b; color:#fff; }
 </style>
 </head>
 <body>
   <div id="top">
   <div class="devbar devonly" id="devBar">
     <span class="tag">開発用サイト(デバッグ用)</span>
-    <span class="state">ここでの登録・編集はデバッグ用のデータにだけ反映されます(公開用サイトには影響しません)</span>
+    <span class="state" id="pubState">公開用との差分を確認中…</span>
     <span class="sp"></span>
     <a id="prodLink" target="_blank" rel="noopener" hidden>公開用サイトを開く ↗</a>
+    <button type="button" class="add sub" id="restoreBtn" hidden>直前の反映を取り消す</button>
+    <button type="button" class="add pub" id="publishBtn" disabled>公開用サイトに反映する</button>
   </div>
   <div class="head">
     <h1>機材リスト</h1>
@@ -156,6 +168,27 @@
   <div class="dlgbtns">
     <button type="button" id="cancelDel">キャンセル</button>
     <button type="button" id="doDel" class="danger">削除する</button>
+  </div>
+</dialog>
+<dialog id="pubDlg" aria-labelledby="pubTitle">
+  <h2 id="pubTitle">公開用サイトに反映しますか?</h2>
+  <p class="note">開発用サイトの現在の内容で、<b>公開用サイトを入れ替えます</b>。</p>
+  <ul id="pubList"></ul>
+  <p id="pubWarn" hidden></p>
+  <p class="note">反映前の公開用データは1世代だけ保存され、「直前の反映を取り消す」で戻せます。</p>
+  <p class="err" id="pubMsg" hidden></p>
+  <div class="dlgbtns">
+    <button type="button" id="cancelPub">キャンセル</button>
+    <button type="button" id="doPub" class="pubok">反映する</button>
+  </div>
+</dialog>
+<dialog id="restoreDlg" aria-labelledby="restoreTitle">
+  <h2 id="restoreTitle">直前の反映を取り消しますか?</h2>
+  <p class="note">公開用サイトを、反映する前の内容に戻します。<b>その後に公開用サイトで行った変更も戻ります。</b></p>
+  <p class="err" id="restoreMsg" hidden></p>
+  <div class="dlgbtns">
+    <button type="button" id="cancelRestore">キャンセル</button>
+    <button type="button" id="doRestore" class="danger">取り消す</button>
   </div>
 </dialog>
 <div id="toast" role="status" hidden></div>
@@ -372,6 +405,7 @@
         if (res.perm && !chip) { const c = document.createElement('span'); c.className = 'perm'; c.textContent = '常設'; tags.prepend(c); }
         if (!res.perm && chip) chip.remove();
         refreshAdj(card);
+        refreshStatus();
         const parts = [];
         if (stockChanged) parts.push('在庫を ' + (before || '未設定') + ' → ' + res.stock + ' に変更');
         if (permChanged) parts.push('常設タグを' + (res.perm ? '付けました' : '外しました'));
@@ -403,7 +437,7 @@
       .then(() => {
         moving = false;
         if (dir < 0) other.before(card); else other.after(card);
-        updateMoveButtons(); layoutSpecs();
+        updateMoveButtons(); layoutSpecs(); refreshStatus();
         (btn.disabled ? card.querySelector(dir < 0 ? '.mvd' : '.mvu') : btn).focus();
       })
       .catch(err => { moving = false; updateMoveButtons(); toast('並べ替えに失敗しました: ' + err.message); });
@@ -463,7 +497,7 @@
     const p = target;
     dlgBusy(true);
     api('delete', { id: p._row, name: p['製品名'] })
-      .then(res => { dlg.close(); afterDelete(p, res); })
+      .then(res => { dlg.close(); afterDelete(p, res); refreshStatus(); })
       .catch(err => dlgBusy(false, '削除に失敗しました: ' + err.message));
   });
 
@@ -485,6 +519,54 @@
     toast('「' + p['製品名'] + '」を削除しました' + note);
   }
 
+  // ---- 開発用サイト: 公開用サイトへの反映(差分表示・反映・取り消し)----
+  let lastStatus = null, statusTimer = null;
+  const changeParts = c => [c.added && '追加 ' + c.added + ' 件', c.changed && '変更 ' + c.changed + ' 件', c.removed && '削除 ' + c.removed + ' 件', c.reordered && '並び順の変更'].filter(Boolean);
+  function refreshStatus() {
+    if (appConfig().mode !== 'dev') return;
+    clearTimeout(statusTimer);
+    statusTimer = setTimeout(() => {
+      api('status').then(st => {
+        lastStatus = st;
+        const el = document.getElementById('pubState'), parts = changeParts(st.changes);
+        el.className = 'state' + (st.changes.any ? ' dirty' : '');
+        el.textContent = st.changes.any ? '公開用との差分: ' + parts.join(' / ')
+          : '公開用サイトと同じ内容です' + (st.publishedAt ? '(最終反映 ' + new Date(st.publishedAt).toLocaleString('ja-JP') + ')' : '');
+        document.getElementById('publishBtn').disabled = !st.changes.any;
+        document.getElementById('restoreBtn').hidden = !st.hasBackup;
+      }).catch(e => { document.getElementById('pubState').textContent = '公開状況を確認できません: ' + e.message; });
+    }, 250);
+  }
+  const pubDlg = document.getElementById('pubDlg'), restoreDlg = document.getElementById('restoreDlg');
+  document.getElementById('publishBtn').addEventListener('click', () => {
+    if (!lastStatus) return;
+    const c = lastStatus.changes;
+    document.getElementById('pubList').innerHTML = changeParts(c).map(t => '<li>' + esc(t) + '</li>').join('');
+    const warn = document.getElementById('pubWarn'); // 公開用側にだけある機材・変更は上書きされる
+    const losses = [c.removed && '公開用サイトにだけある機材 ' + c.removed + ' 件は削除されます', c.changed && '公開用サイトで直接変更した内容も、開発用の内容で上書きされます'].filter(Boolean);
+    warn.hidden = !losses.length; warn.textContent = '注意: ' + losses.join('。') + '。';
+    document.getElementById('pubMsg').hidden = true;
+    document.getElementById('doPub').disabled = false; document.getElementById('cancelPub').disabled = false;
+    document.getElementById('doPub').textContent = '反映する';
+    pubDlg.showModal();
+  });
+  document.getElementById('cancelPub').addEventListener('click', () => pubDlg.close());
+  document.getElementById('doPub').addEventListener('click', () => {
+    const ok = document.getElementById('doPub'), no = document.getElementById('cancelPub'), msg = document.getElementById('pubMsg');
+    ok.disabled = no.disabled = true; ok.textContent = '反映中…'; msg.hidden = true;
+    api('publish').then(res => {
+      pubDlg.close(); toast('公開用サイトに反映しました(' + res.count + ' 件)。数十秒以内に表示されます'); refreshStatus();
+    }).catch(e => { ok.disabled = no.disabled = false; ok.textContent = '反映する'; msg.textContent = e.message; msg.hidden = false; });
+  });
+  document.getElementById('restoreBtn').addEventListener('click', () => { document.getElementById('restoreMsg').hidden = true; document.getElementById('doRestore').disabled = false; restoreDlg.showModal(); });
+  document.getElementById('cancelRestore').addEventListener('click', () => restoreDlg.close());
+  document.getElementById('doRestore').addEventListener('click', () => {
+    const ok = document.getElementById('doRestore'), msg = document.getElementById('restoreMsg');
+    ok.disabled = true; msg.hidden = true;
+    api('restore').then(res => { restoreDlg.close(); toast('公開用サイトを反映前の内容に戻しました(' + res.count + ' 件)'); refreshStatus(); })
+      .catch(e => { ok.disabled = false; msg.textContent = e.message; msg.hidden = false; });
+  });
+
   // ---- 管理者ログイン(公開用サイト)----
   document.getElementById('loginBtn').addEventListener('click', () => { appLogin().then(ok => { if (ok) toast('ログインしました。編集ボタンが使えます'); }); });
   document.getElementById('logoutBtn').addEventListener('click', () => { setMode(null); appLogout(); toast('ログアウトしました'); });
@@ -494,6 +576,7 @@
     if (cfg.mode === 'dev') {
       const link = document.getElementById('prodLink');
       if (cfg.prodUrl) { link.href = cfg.prodUrl; link.hidden = false; }
+      refreshStatus();
     }
     return loadProducts();
   }).catch(e => { document.getElementById('msg').textContent = '起動に失敗しました: ' + e.message; });

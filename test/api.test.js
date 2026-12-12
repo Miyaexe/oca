@@ -132,6 +132,63 @@ test('登録の入力チェックと写真の検証', async () => {
   assert.equal((await c('products')).body.products[0]['製品名'], '=SUM(1)');
   assert.equal((await c('nope', {})).status, 404);
   assert.equal((await c('register', undefined, { method: 'GET' })).status, 405);
-  assert.equal((await c('publish', {})).status, 404); // データの「公開」操作は廃止
-  assert.equal((await c('status')).status, 404);
+  assert.equal((await c('publish', {})).status, 403); // 公開用サイトからは反映できない
+  assert.equal((await c('status')).status, 403);
+  assert.equal((await c('restore', {})).status, 403);
+});
+
+test('開発用 → 公開用への反映: 差分表示・バックアップ・取り消し', async () => {
+  const db = createFake(), dev = client(db, DEV), prod = client(db, PROD);
+  // 認証: パスワードなし/誤りは拒否
+  for (const a of ['publish', 'restore']) assert.equal((await dev(a, {}, { pw: 'wrong' })).status, 401);
+  assert.equal((await dev('status', undefined, { pw: '' })).status, 401);
+  assert.equal((await dev('publish', undefined, { method: 'GET' })).status, 405);
+
+  // 公開用に本番データ、開発用には別の内容
+  await prod('register', { category: '映像', name: '本番だけ' });
+  await prod('register', { category: '音響', name: '共通', stock: '1' });
+  db._tables.equipment_dev = db._tables.equipment_prod.map(r => ({ ...r })); // 同じ内容から始める
+  let st = (await dev('status')).body;
+  assert.equal(st.changes.any, false); assert.equal(st.hasBackup, false);
+
+  // 開発用で: 本番だけ を削除 / 共通 を変更 / 新規追加
+  const devList = (await dev('products')).body.products;
+  await dev('delete', { id: devList.find(p => p['製品名'] === '本番だけ')._row, name: '本番だけ' });
+  const k = devList.find(p => p['製品名'] === '共通');
+  await dev('adjust', { id: k._row, name: '共通', oldStock: '1', newStock: '9', oldPerm: false, newPerm: null });
+  await dev('register', { category: '照明', name: '新規X' });
+  st = (await dev('status')).body;
+  assert.deepEqual([st.changes.added, st.changes.changed, st.changes.removed, st.changes.any], [1, 1, 1, true]);
+  assert.deepEqual(names(await prod('products')).sort(), ['共通', '本番だけ']); // まだ公開用は変わらない
+
+  // 反映
+  const pub = await dev('publish', {});
+  assert.equal(pub.status, 200); assert.equal(pub.body.count, 2);
+  assert.deepEqual(names(await prod('products')).sort(), ['共通', '新規X']);
+  assert.equal((await prod('products')).body.products.find(p => p['製品名'] === '共通')['在庫数'], '9');
+  st = (await dev('status')).body;
+  assert.equal(st.changes.any, false); assert.equal(st.hasBackup, true); assert.ok(st.publishedAt);
+
+  // 取り消し: 反映前(本番だけ・共通=1)に戻る。2回目は取り消せない
+  const rs = await dev('restore', {});
+  assert.equal(rs.status, 200);
+  assert.deepEqual(names(await prod('products')).sort(), ['共通', '本番だけ']);
+  assert.equal((await prod('products')).body.products.find(p => p['製品名'] === '共通')['在庫数'], '1');
+  assert.equal((await dev('restore', {})).status, 409);
+  assert.equal((await dev('status')).body.hasBackup, false);
+
+  // 並び順だけの差分も検出
+  await dev('publish', {});
+  const l = (await dev('products')).body.products;
+  await dev('move', { idA: l[0]._row, idB: l[1]._row });
+  assert.deepEqual([(await dev('status')).body.changes.reordered, (await dev('status')).body.changes.any], [true, true]);
+});
+
+test('バックアップが使っている写真は、削除しても消さない', async () => {
+  const db = createFake(), dev = client(db, DEV);
+  await dev('register', { category: '映像', name: 'P', photo: JPEG });
+  const id = (await dev('products')).body.products[0]._row;
+  db._tables.equipment_prod_backup.push({ ...db._tables.equipment_dev[0] });
+  assert.deepEqual((await dev('delete', { id, name: 'P' })).body, { photo: 'shared' });
+  assert.equal(db._files.size, 1);
 });

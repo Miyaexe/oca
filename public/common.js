@@ -80,7 +80,7 @@
     return config;
   })();
 
-  const GET_ACTIONS = ['products', 'config'];
+  const GET_ACTIONS = ['products', 'config', 'status'];
   window.api = async function api(name, body) {
     await window.appReady;
     const method = GET_ACTIONS.includes(name) ? 'GET' : 'POST';
