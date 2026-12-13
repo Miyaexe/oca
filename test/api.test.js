@@ -297,3 +297,36 @@ test('管理者ページ: 機材の情報(カテゴリー順)+発注日・納品
   assert.equal((await dev('admin', undefined, { pw: '' })).status, 401);
   assert.equal((await dev('admin')).body.rows.length, 0);
 });
+
+test('履歴: 画面・コードも記録し、ロールバックでセットで戻せる', async () => {
+  const db = createFake(), calls = [];
+  const base = { ...DEV, DEPLOY_HOOK_URL: 'https://hook.example/x', DEPLOY_GIT_ORG: 'org', DEPLOY_GIT_REPO: 'repo', DEPLOY_PROJECT_ID: 'prj_1', DEPLOY_TEAM_ID: 'team_1' };
+  const f = async (u, o) => { calls.push([u, o.method, o.body && JSON.parse(o.body)]); return { ok: true }; };
+  const mk = env => (action, body) => route({ action, method: body === undefined ? 'GET' : 'POST', headers: { 'x-admin-password': 'pw-test' }, body }, () => db, env, { fetch: f });
+  const v1 = mk({ ...base, VERCEL_GIT_COMMIT_SHA: 'aaa1111', VERCEL_GIT_COMMIT_MESSAGE: '最初の画面\n詳細' });
+  await v1('register', { category: '映像', name: 'X' });
+  await v1('publish', { version: 'v1' });
+  const v2 = mk({ ...base, VERCEL_GIT_COMMIT_SHA: 'bbb2222', VERCEL_GIT_COMMIT_MESSAGE: '画面を変更', VERCEL_API_TOKEN: 'tok' });
+  await v2('register', { category: '映像', name: 'Y' });
+  await v2('publish', { version: 'v2' });
+  calls.length = 0;
+  let h = (await v2('history')).body;
+  assert.equal(h.codeRollback, true);
+  assert.deepEqual(h.history.map(x => [x.version, x.codeSha, x.codeMessage]), [['v2', 'bbb2222', '画面を変更'], ['v1', 'aaa1111', '最初の画面']]);
+  // 画面・コードごと v1 に戻す → v1 のコミットで公開用を再デプロイ
+  const r = (await v2('rollback', { id: h.history[1].id })).body;
+  assert.equal(r.code, 'started');
+  const [url, method, body] = calls.at(-1);
+  assert.match(url, /api\.vercel\.com\/v13\/deployments.*teamId=team_1/); assert.equal(method, 'POST');
+  assert.deepEqual(body.gitSource, { type: 'github', org: 'org', repo: 'repo', ref: 'main', sha: 'aaa1111' });
+  assert.equal(body.project, 'prj_1'); assert.equal(body.target, 'production');
+  h = (await v2('history')).body;
+  assert.equal(h.history[0].kind, 'rollback'); assert.equal(h.history[0].codeSha, 'aaa1111'); // ロールバックの履歴にも戻した先のコードを記録
+  // データだけ戻す指定ならデプロイしない / トークン未設定なら案内
+  calls.length = 0;
+  assert.equal((await v2('rollback', { id: h.history[2].id, withCode: false })).body.code, 'none');
+  assert.equal(calls.length, 0);
+  const noTok = mk({ ...base, VERCEL_GIT_COMMIT_SHA: 'ccc3333' });
+  assert.equal((await noTok('history')).body.codeRollback, false);
+  assert.equal((await noTok('rollback', { id: h.history[2].id })).body.code, 'unconfigured');
+});

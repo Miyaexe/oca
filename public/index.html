@@ -209,7 +209,8 @@
   <h2 id="rbTitle">この版に戻しますか?</h2>
   <p><b id="rbName"></b> の内容に、<b>公開用サイトのデータを戻します</b>。</p>
   <ul id="rbList"></ul>
-  <p id="rbWarn" class="note">戻す前の公開用データは1世代だけ保存され、「直前の反映を取り消す」で元に戻せます。戻したことも履歴に残ります。画面・コード(プログラム)は戻りません。</p>
+  <label id="rbCodeBox" class="fld" style="color:#222"><input type="checkbox" id="rbCode" checked> 画面・コードもこの版に戻す <span id="rbCodeNote" class="note"></span></label>
+  <p id="rbWarn" class="note">戻す前の公開用データは1世代だけ保存され、「直前の反映を取り消す」で元に戻せます(画面・コードは取り消せません)。戻したことも履歴に残ります。</p>
   <p class="err" id="rbMsg" hidden></p>
   <div class="dlgbtns">
     <button type="button" id="cancelRb">キャンセル</button>
@@ -539,15 +540,22 @@
 
   // ---- 公開履歴 / プレビュー / ロールバック ----
   const histDlg = document.getElementById('histDlg'), rbDlg = document.getElementById('rbDlg');
-  let histRows = [], rbTarget = null;
+  let histRows = [], rbTarget = null, codeRollback = false;
   const fmt = t => new Date(t).toLocaleString('ja-JP');
+  function codeLine(h) { // その版の画面・コード(Git のコミット)
+    if (!h.codeSha) return '<div class="note">画面・コード: 記録なし</div>';
+    const repo = appConfig().repoUrl, short = h.codeSha.slice(0, 7);
+    const link = repo ? '<a href="' + esc(repo) + '/commit/' + esc(h.codeSha) + '" target="_blank" rel="noopener">' + esc(short) + '</a>' : esc(short);
+    return '<div class="note">画面・コード: ' + link + (h.codeMessage ? ' ' + esc(h.codeMessage) : '') + '</div>';
+  }
   function histItem(h) {
     const ch = h.changes || {}, c = ch.counts || {};
     const sum = changeParts({ added: c.added, changed: c.changed, removed: c.removed, reordered: ch.reordered }).join(' / ') || '内容の変更なし';
     return '<li data-id="' + esc(h.id) + '"><div class="vh"><span class="ver">' + esc(h.version) + '</span>'
       + (h.kind === 'rollback' ? '<span class="rb">ロールバック</span>' : '') + (h.latest ? '<span class="cur">最新</span>' : '')
       + '<span class="when">' + esc(fmt(h.publishedAt)) + ' ・ ' + h.count + ' 件</span></div>'
-      + '<div class="sum">' + esc(sum) + '</div>' + (h.note ? '<div class="note">' + esc(h.note) + '</div>' : '')
+      + '<div class="sum">' + esc(sum) + '</div>' + codeLine(h)
+      + '' + (h.note ? '<div class="note">' + esc(h.note) + '</div>' : '')
       + '<details><summary style="font-size:12px;cursor:pointer;margin-top:4px">変更内容の詳細</summary>' + (changeHtml(ch, c) || '<p class="note">詳細はありません</p>') + '</details>'
       + '<div class="hb"><button type="button" data-act="pv">プレビュー</button><button type="button" class="danger" data-act="rb">この版に戻す</button></div></li>';
   }
@@ -555,7 +563,7 @@
     const list = document.getElementById('histList'), msg = document.getElementById('histMsg');
     list.innerHTML = '<li>読み込み中…</li>'; msg.hidden = true; histDlg.showModal();
     api('history').then(res => {
-      histRows = res.history;
+      histRows = res.history; codeRollback = !!res.codeRollback;
       list.innerHTML = histRows.length ? histRows.map(histItem).join('') : '<li>まだ履歴がありません。「公開用サイトに反映する」を押すと、ここに残ります。</li>';
     }).catch(e => { list.innerHTML = ''; msg.textContent = '履歴を読み込めません: ' + e.message; msg.hidden = false; });
   });
@@ -567,6 +575,10 @@
     rbTarget = h;
     document.getElementById('rbName').textContent = h.version + '(' + fmt(h.publishedAt) + ')';
     document.getElementById('rbList').innerHTML = '';
+    const wc = document.getElementById('rbCode'), box = document.getElementById('rbCodeBox');
+    box.hidden = !h.codeSha;
+    wc.checked = !!(h.codeSha && codeRollback); wc.disabled = !codeRollback;
+    document.getElementById('rbCodeNote').textContent = codeRollback ? '(コミット ' + h.codeSha.slice(0, 7) + ' の内容で公開用サイトを再デプロイします。1〜2分かかります)' : '(画面・コードを戻すには、Vercel のアクセストークンの設定が必要です。今はデータだけ戻ります)';
     document.getElementById('rbMsg').hidden = true; document.getElementById('doRb').disabled = false; document.getElementById('cancelRb').disabled = false;
     rbDlg.showModal();
   });
@@ -575,8 +587,8 @@
     if (!rbTarget) return;
     const ok = document.getElementById('doRb'), no = document.getElementById('cancelRb'), msg = document.getElementById('rbMsg');
     ok.disabled = no.disabled = true; ok.textContent = '戻し中…'; msg.hidden = true;
-    api('rollback', { id: rbTarget.id }).then(res => {
-      rbDlg.close(); histDlg.close(); toast('公開用サイトを「' + res.version + '」の内容に戻しました(' + res.count + ' 件)'); refreshStatus();
+    api('rollback', { id: rbTarget.id, withCode: document.getElementById('rbCode').checked }).then(res => {
+      rbDlg.close(); histDlg.close(); toast('公開用サイトを「' + res.version + '」の内容に戻しました(' + res.count + ' 件)。' + (res.code === 'started' ? '画面・コードも1〜2分で戻ります' : res.code === 'failed' ? 'ただし画面・コードの巻き戻しの開始に失敗しました' : res.code === 'unconfigured' ? '画面・コードは戻していません(設定が必要です)' : '')); refreshStatus();
     }).catch(e => { msg.textContent = e.message; msg.hidden = false; })
       .finally(() => { ok.disabled = no.disabled = false; ok.textContent = '戻す'; });
   });
