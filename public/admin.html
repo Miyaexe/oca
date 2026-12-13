@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>管理者ページ</title>
+<script src="/common.js"></script>
+<style>
+  :root { --ink:#222; --line:#bbb; --soft:#f3f3f3; --accent:#1f4e8c; --err:#b3261e; --ok:#1b7f3b; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:16px; font-family:"Hiragino Sans","Meiryo",sans-serif; font-size:14px; line-height:1.5; color:var(--ink); background:#fff; }
+  .wrap { max-width:1200px; margin:0 auto; }
+  .head { display:flex; align-items:center; justify-content:space-between; gap:12px; padding-bottom:10px; margin-bottom:12px; border-bottom:2px solid var(--ink); }
+  h1 { font-size:22px; margin:0; }
+  .devtag { padding:1px 8px; border-radius:3px; background:#e0a800; font-weight:bold; font-size:12px; margin-left:8px; }
+  .btn, button { padding:6px 16px; background:#fff; color:var(--ink); border:1px solid var(--ink); border-radius:4px; font:inherit; cursor:pointer; text-decoration:none; display:inline-block; }
+  .btn:hover, button:hover { background:var(--ink); color:#fff; }
+  .tools { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; margin-bottom:10px; }
+  .tools select, .tools input[type=search] { padding:6px 8px; border:1px solid var(--line); border-radius:4px; font:inherit; background:#fff; }
+  #status { font-size:13px; color:#555; min-height:20px; }
+  #status.ok { color:var(--ok); } #status.err { color:var(--err); }
+  .note { font-size:12px; color:#666; margin:0 0 8px; }
+  .sheet { overflow:auto; max-height:calc(100vh - 190px); border:1px solid var(--line); }
+  table { border-collapse:collapse; width:100%; min-width:980px; }
+  th, td { border:1px solid #ddd; padding:0; white-space:nowrap; }
+  th { position:sticky; top:0; z-index:1; background:var(--soft); padding:6px 8px; text-align:left; font-size:13px; border-bottom:2px solid var(--ink); }
+  th.edit { background:#e8eef7; }
+  td.ro { padding:6px 8px; background:#fafafa; }
+  td.num { text-align:right; }
+  td.ro.name { white-space:normal; min-width:200px; }
+  tr:hover td { background:#f6f9fd; } tr:hover td.ro { background:#f1f1f1; }
+  td input { width:100%; border:0; padding:6px 8px; font:inherit; background:transparent; color:var(--ink); min-width:130px; }
+  td input:focus { outline:2px solid var(--accent); outline-offset:-2px; background:#fff; }
+  td.saving input { background:#fff8e1; } td.saved input { background:#e8f5e9; } td.fail input { background:#fdecea; }
+  tr.catrow td { background:#dfe7f3; font-weight:bold; padding:4px 8px; border-left:6px solid var(--accent); }
+  #empty { padding:24px; color:#666; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head">
+    <h1>管理者ページ<span class="devtag devonly" id="devTag" hidden>開発用</span></h1>
+    <a class="btn" href="/">← 機材リストへ</a>
+  </div>
+  <div class="tools">
+    <select id="cat" aria-label="カテゴリーで絞り込み"><option value="">すべてのカテゴリー</option></select>
+    <input type="search" id="q" placeholder="メーカー・製品名・保管場所で検索" aria-label="検索" autocomplete="off">
+    <span id="count"></span>
+    <span id="status" role="status"></span>
+  </div>
+  <p class="note">カテゴリー〜数量は機材リストの登録内容です(ここでは変更できません)。右側の青い列(発注日〜正式保管場所)は任意で、入力すると自動で保存されます。</p>
+  <div class="sheet">
+    <table>
+      <thead><tr>
+        <th>カテゴリー</th><th>メーカー</th><th>製品名</th><th>数量</th>
+        <th class="edit">発注日</th><th class="edit">納品日</th><th class="edit">一次保管場所</th><th class="edit">正式保管場所</th>
+      </tr></thead>
+      <tbody id="body"></tbody>
+    </table>
+    <div id="empty" hidden>表示する機材がありません</div>
+  </div>
+</div>
+<script>
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const COLS = [['orderedOn', 'date', '発注日'], ['deliveredOn', 'date', '納品日'], ['tempLocation', 'text', '一次保管場所'], ['finalLocation', 'text', '正式保管場所']];
+  let ROWS = [];
+
+  function setStatus(m, k) { const s = $('status'); s.textContent = m || ''; s.className = k || ''; }
+
+  function render() {
+    const cat = $('cat').value, q = $('q').value.trim().toLowerCase();
+    const list = ROWS.filter(r => (!cat || r.category === cat) &&
+      (!q || [r.maker, r.name, r.tempLocation, r.finalLocation].join(' ').toLowerCase().includes(q)));
+    let html = '', last = null;
+    list.forEach(r => {
+      html += '<tr data-id="' + esc(r.id) + '"><td class="ro">' + esc(r.category) + '</td><td class="ro">' + esc(r.maker) + '</td><td class="ro name">' + esc(r.name) + '</td><td class="ro num">' + esc(r.stock) + '</td>'
+        + COLS.map(([k, t, label]) => '<td data-k="' + k + '"><input type="' + t + '" value="' + esc(r[k]) + '" data-k="' + k + '"' + (t === 'text' ? ' maxlength="100"' : '') + ' aria-label="' + esc(r.name + ' ' + label) + '"></td>').join('') + '</tr>';
+    });
+    $('body').innerHTML = html;
+    $('empty').hidden = list.length > 0;
+    $('count').textContent = list.length + ' 件';
+  }
+
+  $('body').addEventListener('change', e => {
+    const inp = e.target.closest('input[data-k]'); if (!inp) return;
+    const tr = inp.closest('tr'), td = inp.closest('td'), row = ROWS.find(r => r.id === tr.dataset.id), k = inp.dataset.k;
+    td.className = 'saving';
+    api('adminsave', { id: row.id, [k]: inp.value })
+      .then(() => { row[k] = inp.value; td.className = 'saved'; setStatus('「' + row.name + '」を保存しました', 'ok'); setTimeout(() => { if (td.className === 'saved') td.className = ''; }, 1500); })
+      .catch(err => { td.className = 'fail'; setStatus('保存できませんでした: ' + err.message, 'err'); });
+  });
+  $('cat').addEventListener('change', render);
+  $('q').addEventListener('input', render);
+
+  appReady.then(cfg => {
+    if (cfg.mode === 'dev') { $('devTag').hidden = false; document.title = '【開発】管理者ページ'; }
+    cfg.categories.forEach(c => { const o = document.createElement('option'); o.textContent = o.value = c; $('cat').append(o); });
+    return api('admin');
+  }).then(res => { ROWS = res.rows; render(); })
+    .catch(e => setStatus('読み込みに失敗しました: ' + e.message, 'err'));
+</script>
+</body>
+</html>

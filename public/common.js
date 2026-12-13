@@ -75,7 +75,7 @@
     return config;
   })();
 
-  const GET_ACTIONS = ['products', 'config', 'status', 'history'];
+  const GET_ACTIONS = ['products', 'config', 'status', 'history', 'admin'];
   window.api = async function api(name, body) {
     await window.appReady;
     const method = GET_ACTIONS.includes(name.split('?')[0]) ? 'GET' : 'POST';

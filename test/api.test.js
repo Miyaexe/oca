@@ -277,3 +277,23 @@ test('履歴: バージョン名・変更の詳細・プレビュー・ロール
   await dev('delete', { id, name: 'P' }); await prod('delete', { id, name: 'P' });
   assert.ok(db._files.has(path));
 });
+
+test('管理者ページ: 機材の情報(カテゴリー順)+発注日・納品日・保管場所を任意で保存', async () => {
+  const db = createFake(), prod = client(db, PROD), dev = client(db, DEV);
+  const a = (await prod('register', { category: '音響', name: 'スピーカー', maker: 'M', stock: '2' })).body.id;
+  const v = (await prod('register', { category: '映像', name: 'カメラ', maker: 'S', stock: '1' })).body.id;
+  let rows = (await prod('admin', undefined, { pw: '' })).body.rows;
+  assert.deepEqual(rows.map(r => [r.category, r.name, r.stock, r.orderedOn, r.tempLocation]), [['映像', 'カメラ', '1', '', ''], ['音響', 'スピーカー', '2', '', '']]);
+  assert.equal((await prod('adminsave', { id: v, orderedOn: '2026-12-01', deliveredOn: '2026-12-10', tempLocation: '倉庫A', finalLocation: '棚3' }, { pw: '' })).status, 200);
+  assert.equal((await prod('adminsave', { id: v, tempLocation: '事務所' }, { pw: '' })).status, 200); // 一部だけの更新は他を消さない
+  rows = (await prod('admin', undefined, { pw: '' })).body.rows;
+  assert.deepEqual([rows[0].orderedOn, rows[0].deliveredOn, rows[0].tempLocation, rows[0].finalLocation], ['2026-12-01', '2026-12-10', '事務所', '棚3']);
+  assert.equal((await prod('adminsave', { id: v, orderedOn: '' }, { pw: '' })).status, 200); // 空にすると消える
+  assert.equal((await prod('admin', undefined, { pw: '' })).body.rows[0].orderedOn, '');
+  assert.equal((await prod('adminsave', { id: v, orderedOn: '12/01' }, { pw: '' })).status, 400);
+  assert.equal((await prod('adminsave', { id: v }, { pw: '' })).status, 400);
+  assert.equal((await prod('adminsave', { id: '00000000-0000-4000-8000-0000000000ff', tempLocation: 'x' }, { pw: '' })).status, 409);
+  // 開発用はパスワードが必要・データは別
+  assert.equal((await dev('admin', undefined, { pw: '' })).status, 401);
+  assert.equal((await dev('admin')).body.rows.length, 0);
+});

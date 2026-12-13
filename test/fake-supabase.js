@@ -1,14 +1,15 @@
 // テスト用の簡易 Supabase(メモリ上)。このアプリが使う呼び出しだけを再現する
 function createFake() {
-  const tables = { equipment_dev: [], equipment_prod: [], equipment_prod_backup: [], publish_meta: [{ id: 1, published_at: null, backup_at: null }], publish_history: [], publish_history_items: [] };
+  const tables = { equipment_dev: [], equipment_prod: [], equipment_prod_backup: [], publish_meta: [{ id: 1, published_at: null, backup_at: null }], publish_history: [], publish_history_items: [], equipment_admin_dev: [], equipment_admin_prod: [] };
   const files = new Map(); // path -> {created_at}
   let seq = 0, pos = 0, tick = 0;
   const uuid = () => { seq++; const h = seq.toString(16).padStart(12, '0'); return `00000000-0000-4000-8000-${h}`; };
 
   function builder(table) {
-    let op = 'select', payload = null, filters = [], order = null, lim = null, wantRows = false, single = null;
+    let upsertKey = null, op = 'select', payload = null, filters = [], order = null, lim = null, wantRows = false, single = null;
     const api = {
       select(cols) { if (op === 'select') op = 'select'; else wantRows = true; return api; },
+      upsert(obj, o) { op = 'upsert'; payload = obj; upsertKey = o && o.onConflict; return api; },
       insert(obj) { op = 'insert'; payload = obj; return api; },
       update(obj) { op = 'update'; payload = obj; return api; },
       delete() { op = 'delete'; return api; },
@@ -28,6 +29,10 @@ function createFake() {
         if (r.position === undefined) r.position = ++pos;
         rows.push(r); out = [r];
         if (!wantRows && !single) return { data: null, error: null };
+      } else if (op === 'upsert') {
+        const ex = rows.find(r => r[upsertKey] === payload[upsertKey]);
+        if (ex) Object.assign(ex, payload); else rows.push({ ...payload });
+        return { data: null, error: null };
       } else if (op === 'update') {
         out = rows.filter(match); out.forEach(r => Object.assign(r, payload));
         if (!wantRows) return { data: null, error: null };
