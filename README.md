@@ -71,3 +71,6 @@ npm test       # API のテスト
 - 公開用: Vercel `equipment-list-prod`(`APP_MODE=prod`)/ 開発用: Vercel `equipment-list-dev`(`APP_MODE=dev`)
 - Supabase プロジェクト `equipment-list`(ap-northeast-1)
 - `main` に push すると両方が自動でデプロイされます。
+
+## 公開の履歴(バージョン)
+開発用の「公開用サイトに反映する」で**バージョン名(必須)とメモ**を入力すると、変更内容の詳細とその時点の公開用データが `publish_history` / `publish_history_items` に残ります。「公開履歴」から、各版の変更内容の確認・プレビュー(`/?preview=<履歴ID>`、読み取り専用)・ロールバック(データのみ。画面・コードは戻りません)ができます。履歴の版が使っている写真は、機材を削除しても消しません。

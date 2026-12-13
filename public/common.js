@@ -75,10 +75,10 @@
     return config;
   })();
 
-  const GET_ACTIONS = ['products', 'config', 'status'];
+  const GET_ACTIONS = ['products', 'config', 'status', 'history'];
   window.api = async function api(name, body) {
     await window.appReady;
-    const method = GET_ACTIONS.includes(name) ? 'GET' : 'POST';
+    const method = GET_ACTIONS.includes(name.split('?')[0]) ? 'GET' : 'POST';
     const call = () => raw(name, method, method === 'POST' ? (body || {}) : undefined);
     try { return await call(); }
     catch (e) {

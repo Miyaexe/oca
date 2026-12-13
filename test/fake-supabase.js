@@ -1,8 +1,8 @@
 // テスト用の簡易 Supabase(メモリ上)。このアプリが使う呼び出しだけを再現する
 function createFake() {
-  const tables = { equipment_dev: [], equipment_prod: [], equipment_prod_backup: [], publish_meta: [{ id: 1, published_at: null, backup_at: null }] };
+  const tables = { equipment_dev: [], equipment_prod: [], equipment_prod_backup: [], publish_meta: [{ id: 1, published_at: null, backup_at: null }], publish_history: [], publish_history_items: [] };
   const files = new Map(); // path -> {created_at}
-  let seq = 0, pos = 0;
+  let seq = 0, pos = 0, tick = 0;
   const uuid = () => { seq++; const h = seq.toString(16).padStart(12, '0'); return `00000000-0000-4000-8000-${h}`; };
 
   function builder(table) {
@@ -51,11 +51,28 @@ function createFake() {
     _tables: tables, _files: files,
     from: t => builder(t),
     rpc: async (name, args) => {
+      const snapshot = (kind, version, note, changes, sha, rows) => {
+        const h = { id: uuid(), version, note, kind, published_at: new Date(Date.now() + (++tick)).toISOString(), count: rows.length, changes, code_sha: sha || null };
+        tables.publish_history.push(h);
+        rows.forEach(r => tables.publish_history_items.push({ history_id: h.id, id: r.id, position: r.position, category: r.category, name: r.name, maker: r.maker, tags: r.tags, stock: r.stock, spec: r.spec, image_path: r.image_path, permanent: r.permanent }));
+        return h;
+      };
       if (name === 'publish_equipment') {
         tables.equipment_prod_backup = tables.equipment_prod.map(r => ({ ...r }));
         tables.equipment_prod = tables.equipment_dev.map(r => ({ ...r }));
         Object.assign(tables.publish_meta[0], { published_at: new Date().toISOString(), backup_at: new Date().toISOString() });
-        return { data: tables.equipment_prod.length, error: null };
+        const h = snapshot('publish', args.p_version, args.p_note, args.p_changes, args.p_code_sha, tables.equipment_prod);
+        return { data: { count: tables.equipment_prod.length, history_id: h.id }, error: null };
+      }
+      if (name === 'rollback_to_version') {
+        const src = tables.publish_history.find(h => h.id === args.p_history);
+        if (!src) return { data: null, error: { message: 'not_found' } };
+        const items = tables.publish_history_items.filter(i => i.history_id === src.id).sort((a, b) => a.position - b.position);
+        tables.equipment_prod_backup = tables.equipment_prod.map(r => ({ ...r }));
+        tables.equipment_prod = items.map(({ history_id, ...r }) => ({ ...r }));
+        Object.assign(tables.publish_meta[0], { published_at: new Date().toISOString(), backup_at: new Date().toISOString() });
+        const h = snapshot('rollback', src.version + ' に戻した', '', args.p_changes, null, tables.equipment_prod);
+        return { data: { count: items.length, history_id: h.id, version: src.version }, error: null };
       }
       if (name === 'restore_equipment') {
         if (!tables.publish_meta[0].backup_at) return { data: null, error: { message: 'no_backup' } };

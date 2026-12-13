@@ -4,7 +4,7 @@ const { getDb } = require('../lib/supa');
 
 module.exports = async (req, res) => {
   const out = await route(
-    { method: req.method, action: String(req.query.action || ''), headers: req.headers, body: req.body },
+    { method: req.method, action: String(req.query.action || ''), headers: req.headers, body: req.body, query: req.query },
     getDb
   );
   Object.entries(out.headers).forEach(([k, v]) => res.setHeader(k, v));

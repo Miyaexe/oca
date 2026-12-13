@@ -9,8 +9,8 @@ const PROD = { APP_MODE: 'prod', ADMIN_PASSWORD: 'pw-test', NODE_ENV: 'test' };
 
 function client(db, env) {
   const getDb = () => db;
-  return async (action, body, { pw = env.ADMIN_PASSWORD, method } = {}) => route(
-    { action, method: method || (body === undefined ? 'GET' : 'POST'), headers: pw ? { 'x-admin-password': pw } : {}, body }, getDb, env);
+  return async (action, body, { pw = env.ADMIN_PASSWORD, method, query } = {}) => route(
+    { action, method: method || (body === undefined ? 'GET' : 'POST'), headers: pw ? { 'x-admin-password': pw } : {}, body, query }, getDb, env);
 }
 const names = res => res.body.products.map(p => p['製品名']);
 
@@ -160,7 +160,7 @@ test('開発用 → 公開用への反映: 差分表示・バックアップ・�
   assert.deepEqual(names(await prod('products')).sort(), ['共通', '本番だけ']); // まだ公開用は変わらない
 
   // 反映
-  const pub = await dev('publish', {});
+  const pub = await dev('publish', { version: 'v1', note: '初回' });
   assert.equal(pub.status, 200); assert.equal(pub.body.count, 2);
   assert.deepEqual(names(await prod('products')).sort(), ['共通', '新規X']);
   assert.equal((await prod('products')).body.products.find(p => p['製品名'] === '共通')['在庫数'], '9');
@@ -176,7 +176,7 @@ test('開発用 → 公開用への反映: 差分表示・バックアップ・�
   assert.equal((await dev('status')).body.hasBackup, false);
 
   // 並び順だけの差分も検出
-  await dev('publish', {});
+  await dev('publish', { version: 'v2' });
   const l = (await dev('products')).body.products;
   await dev('move', { idA: l[0]._row, idB: l[1]._row });
   assert.deepEqual([(await dev('status')).body.changes.reordered, (await dev('status')).body.changes.any], [true, true]);
@@ -198,12 +198,12 @@ test('反映: Deploy Hook で画面・コードも公開用へ(失敗しても�
   const ok = mk(async (u, o) => { calls.push([u, o.method]); return { ok: true }; });
   let st = (await ok('status')).body;
   assert.equal(st.codeDeploy, true); assert.equal(st.codeChanged, true);
-  const r = (await ok('publish', {})).body;
+  const r = (await ok('publish', { version: 'v1' })).body;
   assert.equal(r.code, 'started'); assert.deepEqual(calls, [['https://hook.example/x', 'POST']]);
   st = (await ok('status')).body; assert.equal(st.codeChanged, false);
   const bad = mk(async () => { throw new Error('net'); });
   env.VERCEL_GIT_COMMIT_SHA = 'def456';
-  assert.equal((await bad('publish', {})).body.code, 'failed');
+  assert.equal((await bad('publish', { version: 'v9' })).body.code, 'failed');
   assert.equal((await bad('status')).body.codeChanged, true); // 失敗したので未反映のまま
 });
 
@@ -227,4 +227,53 @@ test('編集: 登録済みの内容を更新できる(写真は新しく選ん�
   assert.equal((await c('update', { id: '00000000-0000-4000-8000-000000000000', category: '音響', name: 'z' })).status, 409);
   // 開発用はパスワードが必要
   assert.equal((await client(db, DEV)('update', { id, category: '音響', name: 'q' }, { pw: '' })).status, 401);
+});
+
+test('履歴: バージョン名・変更の詳細・プレビュー・ロールバック', async () => {
+  const db = createFake(), dev = client(db, DEV), prod = client(db, PROD);
+  const A = (await dev('register', { category: '映像', name: 'A機', stock: '1' })).body.id;
+  await dev('register', { category: '音響', name: 'B機' });
+  // バージョン名は必須・重複不可・次の候補を提案
+  assert.equal((await dev('publish', {})).status, 400);
+  assert.equal((await dev('status')).body.nextVersion, 'v1');
+  const p1 = await dev('publish', { version: 'v1.0', note: '最初の公開' });
+  assert.equal(p1.status, 200);
+  assert.equal((await dev('publish', { version: 'V1.0' })).status, 409);
+  assert.equal((await dev('status')).body.nextVersion, 'v1.1');
+  // 開発用で変更(在庫変更・追加・削除)して v1.1
+  const rows = db._tables.equipment_dev;
+  rows.find(r => r.id === A).stock = '9'; rows.find(r => r.id === A).name = 'A機改';
+  await dev('register', { category: '照明', name: 'C機' });
+  const Bid = rows.find(r => r.name === 'B機').id;
+  await dev('delete', { id: Bid, name: 'B機' });
+  assert.equal((await dev('publish', { version: 'v1.1', note: '調整' })).status, 200);
+  // 履歴: 新しい順・変更内容の詳細
+  const h = (await dev('history')).body.history;
+  assert.deepEqual(h.map(x => x.version), ['v1.1', 'v1.0']);
+  assert.equal(h[0].latest, true); assert.equal(h[0].note, '調整');
+  assert.deepEqual(h[0].changes.counts, { added: 1, changed: 1, removed: 1 });
+  assert.equal(h[0].changes.added[0].name, 'C機'); assert.equal(h[0].changes.removed[0].name, 'B機');
+  assert.deepEqual(h[0].changes.changed[0].fields.map(f => [f.field, f.from, f.to]), [['製品名', 'A機', 'A機改'], ['在庫数', '1', '9']]);
+  // プレビュー: その版の公開用データ(開発用だけ・今の公開用は変わらない)
+  const pv = await dev('products', undefined, { query: { version: h[1].id } });
+  assert.deepEqual(names(pv), ['A機', 'B機']); assert.equal(pv.body.version.version, 'v1.0');
+  assert.equal((await prod('products', undefined, { query: { version: h[1].id } })).status, 403);
+  assert.equal((await dev('products', undefined, { query: { version: 'x' } })).status, 400);
+  assert.deepEqual(names(await prod('products')), ['A機改', 'C機']);
+  // ロールバック: v1.0 の内容に戻り、履歴に残る。1つ前の公開用データは取り消せる
+  assert.equal((await prod('rollback', { id: h[1].id }, { pw: '' })).status, 403);
+  const rb = await dev('rollback', { id: h[1].id });
+  assert.equal(rb.status, 200); assert.equal(rb.body.version, 'v1.0');
+  assert.deepEqual(names(await prod('products')), ['A機', 'B機']);
+  const h2 = (await dev('history')).body.history;
+  assert.equal(h2[0].kind, 'rollback'); assert.equal(h2[0].version, 'v1.0 に戻した');
+  assert.equal((await dev('rollback', { id: '00000000-0000-4000-8000-0000000000ff' })).status, 404);
+  assert.equal((await dev('restore', {})).status, 200); // ロールバックも1世代前に取り消せる
+  assert.deepEqual(names(await prod('products')), ['A機改', 'C機']);
+  // 履歴の版が使っている写真は、機材を消しても残る
+  const id = (await dev('register', { category: '映像', name: 'P', photo: JPEG })).body.id;
+  await dev('publish', { version: 'v2' });
+  const path = db._tables.equipment_dev.find(r => r.id === id).image_path;
+  await dev('delete', { id, name: 'P' }); await prod('delete', { id, name: 'P' });
+  assert.ok(db._files.has(path));
 });

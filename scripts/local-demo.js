@@ -13,7 +13,7 @@ function serve(port, env) {
     const url = new URL(req.url, 'http://x');
     if (url.pathname.startsWith('/api/')) {
       let raw = ''; for await (const c of req) raw += c;
-      const out = await route({ method: req.method, action: url.pathname.slice(5), headers: req.headers, body: raw ? JSON.parse(raw) : undefined }, () => db, env);
+      const out = await route({ method: req.method, action: url.pathname.slice(5), headers: req.headers, body: raw ? JSON.parse(raw) : undefined, query: Object.fromEntries(url.searchParams) }, () => db, env);
       res.writeHead(out.status, { 'Content-Type': 'application/json', ...out.headers }); return res.end(JSON.stringify(out.body));
     }
     let p = url.pathname === '/' ? '/index.html' : url.pathname;
