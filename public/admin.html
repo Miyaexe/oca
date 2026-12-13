@@ -44,15 +44,15 @@
   </div>
   <div class="tools">
     <select id="cat" aria-label="カテゴリーで絞り込み"><option value="">すべてのカテゴリー</option></select>
-    <input type="search" id="q" placeholder="メーカー・製品名・保管場所で検索" aria-label="検索" autocomplete="off">
+    <input type="search" id="q" placeholder="メーカー・製品名・タグ・保管場所で検索" aria-label="検索" autocomplete="off">
     <span id="count"></span>
     <span id="status" role="status"></span>
   </div>
-  <p class="note">カテゴリー〜数量は機材リストの登録内容です(ここでは変更できません)。右側の青い列(発注日〜正式保管場所)は任意で、入力すると自動で保存されます。</p>
+  <p class="note">カテゴリー〜数量(タグを含む)は機材リストの登録内容です(ここでは変更できません)。右側の青い列(発注日〜正式保管場所)は任意で、入力すると自動で保存されます。</p>
   <div class="sheet">
     <table>
       <thead><tr>
-        <th>カテゴリー</th><th>メーカー</th><th>製品名</th><th>数量</th>
+        <th>カテゴリー</th><th>メーカー</th><th>製品名</th><th>タグ</th><th>数量</th>
         <th class="edit">発注日</th><th class="edit">納品日</th><th class="edit">一次保管場所</th><th class="edit">正式保管場所</th>
       </tr></thead>
       <tbody id="body"></tbody>
@@ -71,10 +71,10 @@
   function render() {
     const cat = $('cat').value, q = $('q').value.trim().toLowerCase();
     const list = ROWS.filter(r => (!cat || r.category === cat) &&
-      (!q || [r.maker, r.name, r.tempLocation, r.finalLocation].join(' ').toLowerCase().includes(q)));
+      (!q || [r.maker, r.name, r.tags, r.tempLocation, r.finalLocation].join(' ').toLowerCase().includes(q)));
     let html = '', last = null;
     list.forEach(r => {
-      html += '<tr data-id="' + esc(r.id) + '"><td class="ro">' + esc(r.category) + '</td><td class="ro">' + esc(r.maker) + '</td><td class="ro name">' + esc(r.name) + '</td><td class="ro num">' + esc(r.stock) + '</td>'
+      html += '<tr data-id="' + esc(r.id) + '"><td class="ro">' + esc(r.category) + '</td><td class="ro">' + esc(r.maker) + '</td><td class="ro name">' + esc(r.name) + '</td><td class="ro">' + esc(r.tags) + '</td><td class="ro num">' + esc(r.stock) + '</td>'
         + COLS.map(([k, t, label]) => '<td data-k="' + k + '"><input type="' + t + '" value="' + esc(r[k]) + '" data-k="' + k + '"' + (t === 'text' ? ' maxlength="100"' : '') + ' aria-label="' + esc(r.name + ' ' + label) + '"></td>').join('') + '</tr>';
     });
     $('body').innerHTML = html;
